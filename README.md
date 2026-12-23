@@ -78,10 +78,6 @@ RP_TEST_CMAKE/
    直接在驱动初始化函数里写（参考 `platform/board_init.c` 的 `DebugUart_Init()`），
    或实现 `HAL_xxx_MspInit()` 弱函数回调。
 
-示例（I2C1 句柄，见 `platform/i2c.c`）：
-
-```c
-/* platform/i2c.c */
-#include "i2c.h"
-I2C_HandleTypeDef hi2c1;
-```
+示例：I2C1 EEPROM（AT24C128C）驱动 `BSP/bsp_ee.c` 即按“自配置”方式编写：
+不依赖 CubeMX 的 `i2c.c/.h`，在 `I2C_EE_Init()` 内自行完成 GPIO/AF4、时钟源(PCLK1)、
+Timing（100kHz @ PCLK1=80MHz → `0x10D19CE4`）、模拟滤波，并提供句柄 `I2C_Handle`。

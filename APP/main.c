@@ -9,6 +9,7 @@
 #include "BSP_KEY.h"
 #include <stdio.h>
 
+
 int main(void)
 {
     /* 板级初始化：HAL_Init / 时钟 MSI+PLL 80MHz / 3V3 电源开关 / 调试串口 USART1(115200) */
@@ -17,7 +18,6 @@ int main(void)
     /* 已测外设：LED(PA2) / KEY(PA0) */
     LED_GPIO_Config();
     Key_GPIO_Config();
-
     printf("\r\n[RP_TEST_CMAKE] boot ok, SYSCLK = %lu Hz, build %s %s\r\n",
            (unsigned long)HAL_RCC_GetSysClockFreq(), __DATE__, __TIME__);
 
