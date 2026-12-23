@@ -15,7 +15,7 @@ void Key_GPIO_Config(void)
 }
 
 
-//閹碉拷閹诲繑瀵滈柨锟�
+//扫描按键
 uint8_t Key_Scan(GPIO_TypeDef* GPIOx, uint16_t GPIO_PIN)
 {
 	if(HAL_GPIO_ReadPin(KEY_GPIO_PORT, KEY_PIN) == KEY_ON)			

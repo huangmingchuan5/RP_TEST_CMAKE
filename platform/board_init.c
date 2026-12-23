@@ -7,17 +7,32 @@
  * 4. 调试串口 USART1：PA9 TX / PA10 RX，115200-8-N-1
  */
 #include "board_init.h"
-
-/* 调试串口句柄（retarget.c 中 __io_putchar 使用） */
-UART_HandleTypeDef debug_uart_handle = {0};
+#include "bsp_uart.h"
+#include "tx_api.h"
+#include "tx_initialize.h"
+#include "tx_thread.h"
 
 static void SystemClock_Config(void);
 static void Board_Power_Init(void);
-static void DebugUart_Init(uint32_t baudrate);
+
+static void DWT_Init(void)
+{
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CYCCNT = 0U;
+    DWT->CTRL  |= DWT_CTRL_CYCCNTENA_Msk;
+}
 
 void System_Init(void)
 {
-    /* HAL 初始化：SysTick 1ms（HAL_Delay / HAL_GetTick 直接可用） */
+    /* 使能 FPU（Cortex-M4F：ThreadX 端口与浮点运算都需要） */
+    SCB->CPACR |= (0xFUL << 20U);
+    __DSB();
+    __ISB();
+
+    /* DWT 周期计数器（供 HAL_Delay / HAL_GetTick 使用，不占用 SysTick） */
+    DWT_Init();
+
+    /* HAL 初始化：HAL_InitTick 已重写为空操作，不再占用 SysTick（SysTick 交给 ThreadX） */
     HAL_Init();
 
     /* 时钟 80MHz */
@@ -92,7 +107,7 @@ static void Board_Power_Init(void)
     /* PB2  3V3_UNI */
     GPIO_InitStruct.Pin = GPIO_PIN_2;
     HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
-    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_2, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_2, GPIO_PIN_RESET);       //低电平导通电压
 
     /* PE7  3V3_RTC */
     GPIO_InitStruct.Pin = GPIO_PIN_7;
@@ -105,51 +120,42 @@ static void Board_Power_Init(void)
     HAL_GPIO_WritePin(GPIOE, GPIO_PIN_8, GPIO_PIN_SET);
 }
 
+
+
 /* ============================================================
- *  调试串口 USART1：PA9 TX / PA10 RX，AF7
+ *  替换 HAL 弱函数：延时/时基用 DWT，SysTick 完全交给 ThreadX
+ *  （SysTick_Handler 由 ThreadX/ports/cortex_m4/gnu 的 tx_initialize_low_level.S 提供）
  * ============================================================ */
-static void DebugUart_Init(uint32_t baudrate)
+HAL_StatusTypeDef HAL_InitTick(uint32_t TickPriority)
 {
-    GPIO_InitTypeDef GPIO_InitStruct = {0};
-    RCC_PeriphCLKInitTypeDef PeriphClkInit = {0};
+    (void)TickPriority;
+    return HAL_OK;
+}
 
-    PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_USART1;
-    PeriphClkInit.Usart1ClockSelection = RCC_USART1CLKSOURCE_PCLK2;
-    if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInit) != HAL_OK)
+void HAL_Delay(uint32_t Delay)
+{
+    /* 用 DWT 实现毫秒忙等（内核启动前后都可用，BSP_KEY 消抖依赖此） */
+    uint32_t ticks_per_ms = SystemCoreClock / 1000U;
+    uint32_t start = DWT->CYCCNT;
+    while (Delay--)
     {
-        Error_Handler();
-    }
-
-    __HAL_RCC_USART1_CLK_ENABLE();
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-
-    GPIO_InitStruct.Pin = GPIO_PIN_9 | GPIO_PIN_10;
-    GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
-    GPIO_InitStruct.Pull = GPIO_NOPULL;
-    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
-    GPIO_InitStruct.Alternate = GPIO_AF7_USART1;
-    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-
-    debug_uart_handle.Instance = USART1;
-    debug_uart_handle.Init.BaudRate = baudrate;
-    debug_uart_handle.Init.WordLength = UART_WORDLENGTH_8B;
-    debug_uart_handle.Init.StopBits = UART_STOPBITS_1;
-    debug_uart_handle.Init.Parity = UART_PARITY_NONE;
-    debug_uart_handle.Init.Mode = UART_MODE_TX_RX;
-    debug_uart_handle.Init.HwFlowCtl = UART_HWCONTROL_NONE;
-    debug_uart_handle.Init.OverSampling = UART_OVERSAMPLING_16;
-    debug_uart_handle.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
-    debug_uart_handle.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
-    if (HAL_UART_Init(&debug_uart_handle) != HAL_OK)
-    {
-        Error_Handler();
+        while ((DWT->CYCCNT - start) < ticks_per_ms)
+        {
+            __NOP();
+        }
+        start += ticks_per_ms;
     }
 }
 
-/* SysTick 中断：HAL 时基（每 1ms 调一次 HAL_IncTick） */
-void SysTick_Handler(void)
+uint32_t HAL_GetTick(void)
 {
-    HAL_IncTick();
+    if (_tx_thread_system_state == TX_INITIALIZE_IS_FINISHED)
+    {
+        /* ThreadX 运行后直接用内核 tick（配置为 1000Hz，即 1ms） */
+        return (uint32_t)_tx_time_get();
+    }
+    /* 内核启动前：DWT 换算毫秒 */
+    return (uint32_t)(DWT->CYCCNT / (SystemCoreClock / 1000U));
 }
 
 void Error_Handler(void)

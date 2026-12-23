@@ -5,6 +5,7 @@
  * 这里实现 __io_putchar() 直接调用 HAL_UART_Transmit(&debug_uart_handle, ...)。
  */
 #include "stm32l4xx_hal.h"
+#include "bsp_uart.h"
 
 /* board_init.c 中定义 */
 extern UART_HandleTypeDef debug_uart_handle;

@@ -24,7 +24,7 @@ ENTRY(Reset_Handler)
 _estack = ORIGIN(RAM) + LENGTH(RAM);    /* end of "RAM" Ram type memory */
 
 _Min_Heap_Size = 0x200;      /* required amount of heap  */
-_Min_Stack_Size = 0x400;     /* required amount of stack */
+_Min_Stack_Size = 0x1000;     /* required amount of stack */
 
 /* Specify the memory areas */
 MEMORY
@@ -147,6 +147,8 @@ SECTIONS
     . = ALIGN(4);
     _ebss = .;         /* define a global symbol at bss end */
     __bss_end__ = _ebss;
+    /* ThreadX 用该符号定位首个空闲内存 */
+    __RAM_segment_used_end__ = _ebss;
   } >RAM
 
   /* User_heap_stack section, used to check that there is enough RAM left */
@@ -159,6 +161,15 @@ SECTIONS
     . = . + _Min_Stack_Size;
     . = ALIGN(8);
   } >RAM
+
+  /* 16KB SRAM2 (0x10000000)，可放 FileX RAM disk 等专用缓冲 */
+  .sram2 (NOLOAD) :
+  {
+    . = ALIGN(4);
+    *(.sram2)
+    *(.sram2*)
+    . = ALIGN(4);
+  } >SRAM2
 
   /* Remove information from the standard libraries */
   /DISCARD/ :

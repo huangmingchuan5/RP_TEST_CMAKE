@@ -37,6 +37,9 @@ enable_language(C ASM)
 
 add_executable(${CMAKE_PROJECT_NAME})
 
+# ThreadX / NetXDUO / FileX 静态库
+include(cmake/rtos_libs.cmake)
+
 # ------------------------------------------------------------
 # 用户代码：自动收集，新增 .c 后无需改本文件
 # ------------------------------------------------------------
@@ -105,5 +108,8 @@ target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE
 list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 
 target_link_libraries(${CMAKE_PROJECT_NAME}
+    threadx
+    netxduo
+    filex
     ${TOOLCHAIN_LINK_LIBRARIES}
 )

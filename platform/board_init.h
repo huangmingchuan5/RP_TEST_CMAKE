@@ -10,8 +10,7 @@
 extern "C" {
 #endif
 
-/* 调试串口 USART1：PA9(TX) / PA10(RX) */
-#define DEBUG_UART_BAUDRATE     115200U
+
 
 /* 系统基础初始化：HAL_Init -> 时钟 MSI+PLL 80MHz -> 3V3 电源开关 GPIO -> 调试串口 */
 void System_Init(void);
