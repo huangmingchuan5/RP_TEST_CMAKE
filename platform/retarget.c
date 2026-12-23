@@ -4,7 +4,7 @@
  * newlib 的 printf 通过 syscalls.c 的 _write() -> __io_putchar() 输出，
  * 这里实现 __io_putchar() 直接调用 HAL_UART_Transmit(&debug_uart_handle, ...)。
  */
-#include "stm32h7xx_hal.h"
+#include "stm32l4xx_hal.h"
 
 /* board_init.c 中定义 */
 extern UART_HandleTypeDef debug_uart_handle;

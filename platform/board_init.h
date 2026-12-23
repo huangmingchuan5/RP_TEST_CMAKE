@@ -1,27 +1,23 @@
 /*
- * board_init.h —— 板级基础初始化（MPU / Cache / 时钟 400MHz / DWT 延时 / 调试串口）
+ * board_init.h —— STM32L431 板级基础初始化（时钟 80MHz / 电源域 GPIO / 调试串口）
  */
 #ifndef __BOARD_INIT_H__
 #define __BOARD_INIT_H__
 
-#include "stm32h7xx_hal.h"
+#include "stm32l4xx_hal.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* 调试串口 USART1：PA9(TX) / PA10(RX)，与原理图/原工程一致 */
+/* 调试串口 USART1：PA9(TX) / PA10(RX) */
 #define DEBUG_UART_BAUDRATE     115200U
 
-/* 系统基础初始化：MPU -> Cache -> HAL_Init -> 时钟 400MHz -> DWT -> 调试串口 */
+/* 系统基础初始化：HAL_Init -> 时钟 MSI+PLL 80MHz -> 3V3 电源开关 GPIO -> 调试串口 */
 void System_Init(void);
 
-/* DWT 周期计数器延时（不依赖 SysTick / RTOS） */
-void bsp_DelayUS(uint32_t us);
-void bsp_DelayMS(uint32_t ms);
-
-/* 统一错误处理（原工程 bsp.c 中同名同签名） */
-void Error_Handler(char *file, uint32_t line);
+/* 统一错误处理（与 HAL 弱回调约定一致） */
+void Error_Handler(void);
 
 #ifdef __cplusplus
 }

@@ -1,7 +1,7 @@
 /*
- * main.c —— RP_TEST_CMAKE 最小应用框架
+ * main.c —— RP_TEST_CMAKE (STM32L431VCTx) 最小应用框架
  *
- * 复刻 RP_BASE_CMAKE 已测逻辑：上电初始化 -> 按键按下翻转 LED。
+ * 复刻 RP_BASE_CMAKE 已测逻辑：上电初始化 -> 按键按下翻转 LED，并通过 USART1 打印。
  * 业务代码请放在 APP/ 或 BSP/ 下（CMake 自动收集，无需改 CMakeLists.txt）。
  */
 #include "board_init.h"
@@ -11,10 +11,10 @@
 
 int main(void)
 {
-    /* 板级初始化：MPU / Cache / 时钟 400MHz / DWT / 调试串口 USART1(115200) */
+    /* 板级初始化：HAL_Init / 时钟 MSI+PLL 80MHz / 3V3 电源开关 / 调试串口 USART1(115200) */
     System_Init();
 
-    /* 测试外设初始化：LED(PA2) / KEY(PA0) */
+    /* 已测外设：LED(PA2) / KEY(PA0) */
     LED_GPIO_Config();
     Key_GPIO_Config();
 

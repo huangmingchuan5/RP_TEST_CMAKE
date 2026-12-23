@@ -1,6 +1,6 @@
 #ifndef __EE_H
 #define __EE_H
-#include "stm32h7xx_hal.h"
+#include "stm32l4xx_hal.h"
 
 
 

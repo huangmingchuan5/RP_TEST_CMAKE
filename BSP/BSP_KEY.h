@@ -1,6 +1,6 @@
 #ifndef __BSP_KEY_H
 #define __BSP_KEY_H
-#include "stm32h7xx_hal.h"
+#include "stm32l4xx_hal.h"
 
 #ifdef __cplusplus
 extern "C" {

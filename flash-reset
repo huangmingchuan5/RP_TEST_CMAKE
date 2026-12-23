@@ -12,7 +12,7 @@
 source [find interface/cmsis-dap.cfg]
 transport select swd
 
-source [find target/stm32h7x.cfg]
+source [find target/stm32l4x.cfg]
 
 # 必须放在 source target 之后，否则会被 stm32l4x.cfg 里的设置覆盖
 adapter speed 500

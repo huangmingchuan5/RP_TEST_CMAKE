@@ -1,5 +1,5 @@
 # ============================================================
-# OpenOCD 烧录配置  ——  STM32H743XIHx
+# OpenOCD 烧录配置  ——  STM32L431VCTx
 #
 # 用法：必须在工程根目录执行（elf 用的是相对路径）
 #       openocd -f flash
@@ -17,8 +17,8 @@ source [find interface/cmsis-dap.cfg]
 # source [find interface/stlink.cfg]
 
 # ---------- 2. 目标芯片 ----------
-# STM32H743 属于 H7 系列，不用 stm32f4x.cfg
-source [find target/stm32h7x.cfg]
+# STM32L431 属于 L4 系列，不是 stm32f4x.cfg
+source [find target/stm32l4x.cfg]
 # 若芯片选项字节为双 Bank 且报 flash bank 错误，改用下行配置
 
 # ---------- 3. 速度 ----------

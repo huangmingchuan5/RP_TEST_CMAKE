@@ -10,14 +10,14 @@
             "executable": "${workspaceFolder}/build/${workspaceFolderBasename}.elf",
             "configFiles": [
                 "interface/cmsis-dap.cfg",
-                "target/stm32h7x.cfg"
+                "target/stm32l4x.cfg"
             ],
             "searchDir": [
                 "D:/Embedded_Toolchain/xpack-openocd/0.12.0-7/xpack-openocd-0.12.0-7/openocd/scripts"
             ],
             "openocdPath": "D:/Embedded_Toolchain/xpack-openocd/0.12.0-7/xpack-openocd-0.12.0-7/bin/openocd.exe",
             "armToolchainPath": "D:/Embedded_Toolchain/arm-none-eabi-gcc/15.3.rel2/bin",
-            "device": "STM32H743XIHx",
+            "device": "STM32L431VCTx",
             "runToEntryPoint": "main",
             "showDevDebugOutput": "none"
         },
@@ -30,14 +30,14 @@
             "executable": "${workspaceFolder}/build/${workspaceFolderBasename}.elf",
             "configFiles": [
                 "interface/stlink.cfg",
-                "target/stm32h7x.cfg"
+                "target/stm32l4x.cfg"
             ],
             "searchDir": [
                 "D:/Embedded_Toolchain/xpack-openocd/0.12.0-7/xpack-openocd-0.12.0-7/openocd/scripts"
             ],
             "openocdPath": "D:/Embedded_Toolchain/xpack-openocd/0.12.0-7/xpack-openocd-0.12.0-7/bin/openocd.exe",
             "armToolchainPath": "D:/Embedded_Toolchain/arm-none-eabi-gcc/15.3.rel2/bin",
-            "device": "STM32H743XIHx",
+            "device": "STM32L431VCTx",
             "runToEntryPoint": "main",
             "showDevDebugOutput": "none"
         }

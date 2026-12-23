@@ -40,6 +40,6 @@
     },
     "search.exclude": {
         "build/**": true,
-        "Libraries/**": true
+        "Drivers/**": true
     }
 }

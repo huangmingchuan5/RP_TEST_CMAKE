@@ -1,6 +1,6 @@
 #ifndef __BSP_LED_H
 #define __BSP_LED_H
-#include "stm32h7xx_hal.h"
+#include "stm32l4xx_hal.h"
 
 #define LED_GPIO_PORT               GPIOA
 #define LED_PIN                     GPIO_PIN_2
