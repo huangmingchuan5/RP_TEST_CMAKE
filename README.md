@@ -64,3 +64,24 @@ RP_TEST_CMAKE/
 - H743 版本保留在 git tag `h743-clean`（commit `8be59c0`），需要时 `git checkout h743-clean` 可取回；
   本工程已切到 L431：去掉 ThreadX/NetXDUO/FileX/Lua/cJSON 与 H7 HAL/启动/链接脚本。
 - `BSP` 的引脚与极性沿用 RP_BASE_CMAKE 已测配置：KEY=PA0（按下为 1）、LED=PA2（低电平点亮）。
+
+## 后续添加外设（I2C / SPI / TIM / ADC ...）
+
+1. **打开 HAL 模块**：在 `platform/stm32l4xx_hal_conf.h` 中取消对应 `HAL_xxx_MODULE_ENABLED` 的注释。
+   当前已默认打开：I2C、SPI、TIM、LPTIM、ADC、DAC、IWDG、WWDG、RTC、CRC、USART、SMBUS、EXTI
+   （连同原有的 UART/GPIO/DMA/RCC/PWR/FLASH/CORTEX）。
+2. **HAL 源文件无需再改 CMake**：`CMakeLists.txt` 已自动收集
+   `Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal*.c`（排除 `*_template.c`）；
+   未启用的模块编译为空文件，不占 Flash，实际用到的函数才链接进来（`--gc-sections`）。
+3. **业务驱动放 `BSP/` 或 `platform/`、应用放 `APP/`**：三者都是自动 glob，新增 `.c` 不用改 CMakeLists。
+4. **外设 MSP 初始化要自己写**：本工程不用 CubeMX 的 `*_hal_msp.c`，时钟/GPIO/AF/NVIC 配置
+   直接在驱动初始化函数里写（参考 `platform/board_init.c` 的 `DebugUart_Init()`），
+   或实现 `HAL_xxx_MspInit()` 弱函数回调。
+
+示例（I2C1 句柄，见 `platform/i2c.c`）：
+
+```c
+/* platform/i2c.c */
+#include "i2c.h"
+I2C_HandleTypeDef hi2c1;
+```
