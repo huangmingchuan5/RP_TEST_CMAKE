@@ -1,13 +1,17 @@
 cmake_minimum_required(VERSION 3.22)
 
 # ============================================================
-# RP_TEST_CMAKE —— DiagnosticBoard_V0.02 (STM32H743XIHx) 的 CMake 版
+# RP_TEST_CMAKE —— 干净的 STM32H743XIHx 基础工程（CMake + GCC + Ninja）
 #
 #   MCU     : STM32H743XIHx  (Cortex-M7, 2MB Flash, 1MB RAM)
-#   RTOS    : ThreadX 6.4.0 + NetXDUO 6.4.0 + FileX 6.4.0
+#   RTOS    : ThreadX / NetXDUO / FileX / Lua / cJSON（已配置好，按需启用）
 #   Toolchain: arm-none-eabi-gcc + Ninja
 #
-# 源文件清单见 cmake/sources.cmake（由 Keil project.uvprojx 自动生成）
+# 目录约定：
+#   APP/      应用代码（main.c 等）           —— 自动收集 *.c
+#   BSP/      板级驱动（BSP_KEY / BSP_LED ...）—— 自动收集 *.c
+#   platform/ 平台适配（初始化 / syscalls）     —— 自动收集 *.c
+#   cmake/sources.cmake  第三方库源文件清单（由 Keil 工程生成，勿手改）
 # ============================================================
 
 set(CMAKE_C_STANDARD 11)
@@ -34,12 +38,15 @@ enable_language(C ASM)
 add_executable(${CMAKE_PROJECT_NAME})
 
 # ------------------------------------------------------------
-# 源文件清单（HAL / CMSIS / ThreadX / NetXDUO / FileX / Lua / APP / BSP ...）
+# 源文件清单：第三方库（HAL / CMSIS / ThreadX / NetXDUO / FileX / Lua / cJSON）
 # ------------------------------------------------------------
 include(cmake/sources.cmake)
 
-# 新增/修改的板级与平台代码：自动收集，无需改本文件
-file(GLOB_RECURSE BSP_USER_SOURCES CONFIGURE_DEPENDS
+# 用户代码：自动收集，新增 .c 后无需改本文件
+file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/APP/*.c
+)
+file(GLOB_RECURSE BSP_SOURCES CONFIGURE_DEPENDS
      ${CMAKE_CURRENT_SOURCE_DIR}/BSP/*.c
 )
 file(GLOB_RECURSE PLATFORM_SOURCES CONFIGURE_DEPENDS
@@ -48,8 +55,10 @@ file(GLOB_RECURSE PLATFORM_SOURCES CONFIGURE_DEPENDS
 
 set(PROJECT_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/startup_stm32h743xx.s
+
     ${PLATFORM_SOURCES}
-    ${BSP_USER_SOURCES}
+    ${BSP_SOURCES}
+    ${APP_SOURCES}
 
     ${HAL_DRIVER_SOURCES}
     ${CMSIS_SOURCES}
@@ -64,28 +73,19 @@ set(PROJECT_SOURCES
 
     ${LUA_SOURCES}
     ${CJSON_SOURCES}
-
-    ${USER_SOURCES}
-    ${APP_SOURCES}
-    ${BSP_SOURCES}
-    ${THIRDPARTCOMPONENT_SOURCES}
 )
 
 # ------------------------------------------------------------
-# 头文件路径（与 Keil Cads/IncludePath 对齐，但 RTOS 端口换成 gnu）
+# 头文件路径
 # ------------------------------------------------------------
 set(PROJECT_INCLUDE_DIRS
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform
+    ${CMAKE_CURRENT_SOURCE_DIR}/BSP
+    ${CMAKE_CURRENT_SOURCE_DIR}/APP
+
     ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/CMSIS/Include
     ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/CMSIS/Device/ST/STM32H7xx/Include
     ${CMAKE_CURRENT_SOURCE_DIR}/Libraries/STM32H7xx_HAL_Driver/Inc
-
-    ${CMAKE_CURRENT_SOURCE_DIR}/User
-    ${CMAKE_CURRENT_SOURCE_DIR}/User/bsp
-    ${CMAKE_CURRENT_SOURCE_DIR}/User/bsp/inc
-    ${CMAKE_CURRENT_SOURCE_DIR}/User/gd_app
-    ${CMAKE_CURRENT_SOURCE_DIR}/User/gd_bsp
-    ${CMAKE_CURRENT_SOURCE_DIR}/User/gd_netxduo
-    ${CMAKE_CURRENT_SOURCE_DIR}/User/gd_ThirdPartComponent/cot_led
 
     ${CMAKE_CURRENT_SOURCE_DIR}/ThreadX/common/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/ThreadX/ports/cortex_m7/gnu/inc
@@ -101,13 +101,10 @@ set(PROJECT_INCLUDE_DIRS
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Lua/src
     ${CMAKE_CURRENT_SOURCE_DIR}/cJSON
-
-    ${CMAKE_CURRENT_SOURCE_DIR}/BSP
-    ${CMAKE_CURRENT_SOURCE_DIR}/platform
 )
 
 # ------------------------------------------------------------
-# 宏定义（与 Keil 工程 Cads/Define + Aads/Define 对齐）
+# 宏定义
 # ------------------------------------------------------------
 set(PROJECT_DEFINES
     USE_HAL_DRIVER
@@ -129,10 +126,9 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     $<$<COMPILE_LANGUAGE:ASM>:TX_ENABLE_EXECUTION_CHANGE_NOTIFY>
 )
 
-# 第三方 RTOS 代码关闭一些会淹没输出的告警
+# 第三方 RTOS 代码关闭一些会淹没输出的告警；platform/gcc_compat.h 提供 Keil 关键字兼容
 target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-Wno-unused-variable -Wno-unused-function -Wno-pointer-sign -Wno-address -Wno-attributes>
-    # Keil 关键字兼容（__packed 等），强制包含
     $<$<COMPILE_LANGUAGE:C>:-include ${CMAKE_CURRENT_SOURCE_DIR}/platform/gcc_compat.h>
 )
 

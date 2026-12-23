@@ -753,11 +753,6 @@ set(NETXDUO_CORE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/../NetXDUO/common/src/nxe_udp_source_extract.c
 )
 
-set(NETXDUO_PORTS_SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/../NetXDUO/ports/cortex_m7/nx_stm32_eth_driver.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_netxduo/dm9162.c
-)
-
 set(FILEX_SOURCE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/../Filex/common/src/fx_directory_attributes_read.c
     ${CMAKE_CURRENT_LIST_DIR}/../Filex/common/src/fx_directory_attributes_set.c
@@ -998,10 +993,6 @@ set(FILEX_SOURCE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/../Filex/common/src/fxe_unicode_short_name_get_extended.c
 )
 
-set(FILEX_PORTS_SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/../Filex/ports/cortex_m7/fx_stm32_sdio_driver.c
-)
-
 set(LUA_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/../Lua/src/lapi.c
     ${CMAKE_CURRENT_LIST_DIR}/../Lua/src/lauxlib.c
@@ -1039,40 +1030,5 @@ set(LUA_SOURCES
 
 set(CJSON_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/../cJSON/cJSON.c
-)
-
-set(USER_SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/../User/main.c
-)
-
-set(APP_SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_app/gd_app_netxduo.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_app/gd_app_pad.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_app/gd_app_gpu.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_app/demo_i2c_eeprom.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_app/gd_app_general_function.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_app/gd_app_sd.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_app/log.c
-)
-
-set(BSP_SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/../User/bsp/stm32h7xx_it.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/bsp/bsp.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/bsp/src/bsp_dwt.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/bsp/src/bsp_timer.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/bsp/src/bsp_tim_pwm.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/bsp/stm32h7xx_hal_timebase_tim.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_bsp/gd_bsp_usart.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_bsp/gd_bsp_iwdg.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_bsp/gd_bsp_wdt.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_bsp/gd_bsp_can.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_bsp/bsp_sdio_sd.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_bsp/gd_bsp_ds3231.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_bsp/gd_bsp_i2c_gpio.c
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_bsp/gd_bsp_i2c_24xx.c
-)
-
-set(THIRDPARTCOMPONENT_SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/../User/gd_ThirdPartComponent/cot_led/cot_led.c
 )
 

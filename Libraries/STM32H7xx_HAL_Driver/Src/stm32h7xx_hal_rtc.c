@@ -161,7 +161,6 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "stm32h7xx_hal.h"
-#include "includes.h"
 /** @addtogroup STM32H7xx_HAL_Driver
   * @{
   */
@@ -312,7 +311,6 @@ HAL_StatusTypeDef HAL_RTC_Init(RTC_HandleTypeDef *hrtc)
 
    /* Enter Initialization mode */
     status = RTC_EnterInitMode(hrtc);
-	log_debug("RTC_EnterInitMode(hrtc) = %.2X", status);
     if (status == HAL_OK)
     {
 #if defined(RTC_CR_TAMPOE)
@@ -331,7 +329,6 @@ HAL_StatusTypeDef HAL_RTC_Init(RTC_HandleTypeDef *hrtc)
 
       /* Exit Initialization mode */
       status = RTC_ExitInitMode(hrtc);
-	  log_debug("RTC_ExitInitMode(hrtc) = %.2X", status);
 		
       if(status == HAL_OK)
       {
@@ -401,7 +398,7 @@ HAL_StatusTypeDef HAL_RTC_DeInit(RTC_HandleTypeDef *hrtc)
         while (((hrtc->Instance->ISR)  & RTC_ISR_WUTWF)  == 0U)
 #endif /* RTC_ISR_WUTWF */
         {
-          if((HAL_GetTick() - tickstart) > RTC_TIMEOUT_VALUE) // ¹Ì¼þ¿âÕâ¸öÎ»ÖÃ ÓÐbug ÍË²»³öÀ´
+          if((HAL_GetTick() - tickstart) > RTC_TIMEOUT_VALUE) // ï¿½Ì¼ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Î»ï¿½ï¿½ ï¿½ï¿½bug ï¿½Ë²ï¿½ï¿½ï¿½ï¿½ï¿½
           {
             /* Enable the write protection for RTC registers */
             __HAL_RTC_WRITEPROTECTION_ENABLE(hrtc);
@@ -1956,7 +1953,7 @@ HAL_StatusTypeDef RTC_EnterInitMode(RTC_HandleTypeDef *hrtc)
     /* Wait till RTC is in INIT state and if Time out is reached exit */
     while ((hrtc->Instance->ICSR & RTC_ICSR_INITF) == 0U)
     {
-      if((HAL_GetTick()  - tickstart) > RTC_TIMEOUT_VALUE) // ¹Ì¼þ¿âÕâ¸öÎ»ÖÃ ÓÐbug ÍË²»³öÀ´
+      if((HAL_GetTick()  - tickstart) > RTC_TIMEOUT_VALUE) // ï¿½Ì¼ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Î»ï¿½ï¿½ ï¿½ï¿½bug ï¿½Ë²ï¿½ï¿½ï¿½ï¿½ï¿½
       {
         status = HAL_TIMEOUT;
         hrtc->State = HAL_RTC_STATE_TIMEOUT;
@@ -1975,7 +1972,7 @@ HAL_StatusTypeDef RTC_EnterInitMode(RTC_HandleTypeDef *hrtc)
     /* Wait till RTC is in INIT state and if Time out is reached exit */
     while ((hrtc->Instance->ISR & RTC_ISR_INITF) == 0U)
     {
-      if((HAL_GetTick()  - tickstart) > RTC_TIMEOUT_VALUE) // ¹Ì¼þ¿âÕâ¸öÎ»ÖÃ ÓÐbug ÍË²»³öÀ´
+      if((HAL_GetTick()  - tickstart) > RTC_TIMEOUT_VALUE) // ï¿½Ì¼ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Î»ï¿½ï¿½ ï¿½ï¿½bug ï¿½Ë²ï¿½ï¿½ï¿½ï¿½ï¿½
       {
         status = HAL_TIMEOUT;
         hrtc->State = HAL_RTC_STATE_TIMEOUT;

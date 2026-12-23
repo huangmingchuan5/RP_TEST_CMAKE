@@ -1,20 +1,18 @@
 /*
- * retarget.c —— GCC (newlib-nano) 下把 printf 重定向到板级调试串口
+ * retarget.c —— GCC (newlib-nano) 下把 printf 重定向到调试串口 USART1
  *
- * 原 Keil(AC6/microlib) 工程是在 gd_bsp_usart.c 里重写 fputc() 实现 printf 重定向：
- *     HAL_UART_Transmit(&Printhandle(=usart1handle), &ch, 1, 1000);
- * GCC/newlib 的 printf 不走 fputc，而是走 syscalls.c 的 _write() -> __io_putchar()，
- * 因此这里按同样的方式实现 __io_putchar()，不修改原业务代码。
+ * newlib 的 printf 通过 syscalls.c 的 _write() -> __io_putchar() 输出，
+ * 这里实现 __io_putchar() 直接调用 HAL_UART_Transmit(&debug_uart_handle, ...)。
  */
 #include "stm32h7xx_hal.h"
 
-/* gd_bsp_usart.c 中定义：UART_HandleTypeDef usart1handle = {0}; */
-extern UART_HandleTypeDef usart1handle;
+/* board_init.c 中定义 */
+extern UART_HandleTypeDef debug_uart_handle;
 
 int __io_putchar(int ch)
 {
     uint8_t c = (uint8_t)ch;
-    HAL_UART_Transmit(&usart1handle, &c, 1, 1000);
+    HAL_UART_Transmit(&debug_uart_handle, &c, 1, 1000);
     return ch;
 }
 

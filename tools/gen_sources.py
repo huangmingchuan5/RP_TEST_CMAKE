@@ -7,6 +7,7 @@
   - 只收 FileType 1(C)/2(ASM)/8(ASM) 的参与编译文件
   - 跳过 MDK-ARM 组（AC6 armasm 启动文件，GCC 用根目录 startup_stm32h743xx.s）
   - 跳过 SEGGER/HardFault 组（armasm 语法，GCC 不能用）
+  - 跳过 User/ 目录（原厂业务代码已清除；BSP/ APP/ platform/ 由 CMakeLists 自动 glob）
   - ThreadX/ports/cortex_m7/ac6/* -> 替换为 gnu/* 端口（tx_initialize_low_level.S 取 gnu/example_build）
 """
 import os, re, sys
@@ -26,15 +27,9 @@ GROUPS = [
     ('ThreadX/Ports', 'THREADX_PORTS_SOURCES'),
     ('ThreadX/Profile', 'THREADX_PROFILE_SOURCES'),
     ('NetXDUO/Core', 'NETXDUO_CORE_SOURCES'),
-    ('NetXDUO/Ports', 'NETXDUO_PORTS_SOURCES'),
     ('FileX/Source', 'FILEX_SOURCE_SOURCES'),
-    ('FileX/Ports', 'FILEX_PORTS_SOURCES'),
     ('Lua', 'LUA_SOURCES'),
     ('cJSON', 'CJSON_SOURCES'),
-    ('User', 'USER_SOURCES'),
-    ('APP', 'APP_SOURCES'),
-    ('BSP', 'BSP_SOURCES'),
-    ('ThirdPartComponent', 'THIRDPARTCOMPONENT_SOURCES'),
 ]
 
 root = ET.parse(UVPROJX).getroot()
@@ -58,6 +53,12 @@ for gn, fs in groups.items():
     for p in fs:
         rel = norm(p)
         if gn == 'MDK-ARM' or gn == 'SEGGER/HardFault':
+            continue
+        # 原厂业务代码（User/ 下 gd_app、gd_bsp、bsp 等）已清除，不进入清单
+        if rel.startswith('User/'):
+            continue
+        # NetXDUO/FileX 的 STM32 端口驱动依赖原厂 dm9162 / sdio / includes.h，暂不编译
+        if gn in ('NetXDUO/Ports', 'FileX/Ports'):
             continue
         if rel.startswith('ThreadX/ports/cortex_m7/ac6/'):
             rel = rel.replace('ThreadX/ports/cortex_m7/ac6/', 'ThreadX/ports/cortex_m7/gnu/')
