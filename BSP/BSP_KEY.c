@@ -15,16 +15,16 @@ void Key_GPIO_Config(void)
 }
 
 
-//扫描按键
+//�?描按�?
 uint8_t Key_Scan(GPIO_TypeDef* GPIOx, uint16_t GPIO_PIN)
 {
 	if(HAL_GPIO_ReadPin(KEY_GPIO_PORT, KEY_PIN) == KEY_ON)			
 	{
-		HAL_Delay(KEY_DEBOUCE_TIME);											//濞戝牊濮�
+		HAL_Delay(KEY_DEBOUCE_TIME);											
 
 		if(HAL_GPIO_ReadPin(KEY_GPIO_PORT, KEY_PIN) == KEY_ON)
 		{
-			while (HAL_GPIO_ReadPin(KEY_GPIO_PORT, KEY_PIN));		//缁涘�婄窡闁插﹥鏂�
+			while (HAL_GPIO_ReadPin(KEY_GPIO_PORT, KEY_PIN));		
 		}
 
 		return KEY_ON;

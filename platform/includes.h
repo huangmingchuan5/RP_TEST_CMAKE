@@ -36,7 +36,6 @@
 */
 #include "tx_api.h"
 #include "tx_timer.h"
-#include "tx_execution_profile.h"
 #include "nx_api.h"
 #include "fx_api.h"
 

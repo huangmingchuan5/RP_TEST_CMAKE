@@ -13,7 +13,7 @@ extern "C" {
 #define KEY_ON                          1
 #define KEY_OFF                         0
 
-#define KEY_DEBOUCE_TIME                10  //濞戝牊濮堥弮鍫曟？ --> 10ms
+#define KEY_DEBOUCE_TIME                10  //消抖时间 --> 10ms
 
 void Key_GPIO_Config(void);
 //閹碉拷閹诲繑瀵滈柨锟�

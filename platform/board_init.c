@@ -88,10 +88,11 @@ static void SystemClock_Config(void)
 }
 
 /* ============================================================
- *  Board_Power_Init：与原 RP_BASE_CMAKE/Core/Src/gpio.c (MX_GPIO_Init) 一致
- *    PB2  3V3_UNI  电源开关：低电平使能
- *    PE7  3V3_RTC  I2C 设备电源：低电平使能
- *    PE8  3V3_WIFI 电源开关：高电平使能
+ *  Board_Power_Init：板级电源支路开关（实测 P-MOS 低电平导通）
+ *    PB2  3V3_UNI     通用电源：低电平导通（橙灯/Flash/传感器/SD）
+ *    PE7  3V3_RTC/EE  RTC + EEPROM 电源（含 I2C 上拉电阻电源）：低电平导通
+ *    PE8  3V3_WIFI    Wi-Fi 支路电源：低电平导通
+ *  拉低导通后延时 50ms，等电源轨电压建立与 EEPROM 内部上电复位(POR)完成
  * ============================================================ */
 static void Board_Power_Init(void)
 {
@@ -104,20 +105,22 @@ static void Board_Power_Init(void)
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
 
-    /* PB2  3V3_UNI */
+    /* PB2  3V3_UNI：低电平导通 */
     GPIO_InitStruct.Pin = GPIO_PIN_2;
     HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
-    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_2, GPIO_PIN_RESET);       //低电平导通电压
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_2, GPIO_PIN_RESET);
 
-    /* PE7  3V3_RTC */
+    /* PE7  3V3_RTC/EE：低电平导通 */
     GPIO_InitStruct.Pin = GPIO_PIN_7;
     HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
     HAL_GPIO_WritePin(GPIOE, GPIO_PIN_7, GPIO_PIN_RESET);
 
-    /* PE8  3V3_WIFI */
+    /* PE8  3V3_WIFI：低电平导通 */
     GPIO_InitStruct.Pin = GPIO_PIN_8;
     HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
-    HAL_GPIO_WritePin(GPIOE, GPIO_PIN_8, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(GPIOE, GPIO_PIN_8, GPIO_PIN_RESET);
+
+    HAL_Delay(50);  /* 电源轨稳定 + EEPROM POR 时间（HAL_Delay 为 DWT 忙等，内核前可用） */
 }
 
 

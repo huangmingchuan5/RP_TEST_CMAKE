@@ -7,6 +7,7 @@
 /* 调试串口句柄（retarget.c 中 __io_putchar 使用） */
 UART_HandleTypeDef debug_uart_handle = {0};
 
+//串口调试函数
 void DebugUart_Init(uint32_t baudrate)
 {
     GPIO_InitTypeDef GPIO_InitStruct = {0};
