@@ -1,32 +1,25 @@
-#include "stm32l4xx_hal.h"
-#include "bsp_ee.h"
-#include <string.h>
-
-/*
- * AT24C128 I2C EEPROM 精简驱动（自包含 I2C1 PB6/PB7，100kHz）
- * 所有读写接口返回 HAL 状态码：HAL_OK(0) 成功，其它见 HAL_StatusTypeDef
- */
+#include "includes.h"
 I2C_HandleTypeDef I2C_Handle;
-volatile uint32_t g_ee_diag[8];   /* 供调试/SWD 查看：[0]=init [1]=wr1 [2]=rd1 [3]=wr2 [4]=rd2 [5]=总结果 [6]=ErrCode */
 
-static void I2C_GPIO_Config(void);
+static HAL_StatusTypeDef I2C_GPIO_Config(void);
 static HAL_StatusTypeDef I2C_Mode_Config(void);
 static uint32_t I2C_EE_WaitReady(uint32_t timeout_ms);
 static void I2C_EE_BusClear(void);
 
 /**
   * 上电后先做一次软件 9 时钟总线清理，防止 EEPROM 残留半字节把 SDA 拉低导致后续死锁
-  */
+*/
 static void I2C_EE_BusClear(void)
 {
     GPIO_InitTypeDef g = {0};
 
     __HAL_RCC_I2C1_CLK_ENABLE();
-    __HAL_I2C_DISABLE(&I2C_Handle);
-    __HAL_RCC_I2C1_FORCE_RESET();
-    __HAL_RCC_I2C1_RELEASE_RESET();
-
+    //软件硬复位
+    __HAL_RCC_I2C1_FORCE_RESET();       //按下
+    __HAL_RCC_I2C1_RELEASE_RESET();     //松开实现复位
     __HAL_RCC_GPIOB_CLK_ENABLE();
+
+    //PB6 / PB7
     HAL_GPIO_WritePin(GPIOB, EEPROM_I2C_SCL_PIN | EEPROM_I2C_SDA_PIN, GPIO_PIN_SET);
 
     g.Pin   = EEPROM_I2C_SCL_PIN | EEPROM_I2C_SDA_PIN;
@@ -37,18 +30,19 @@ static void I2C_EE_BusClear(void)
 
     for (int i = 0; i < 9; i++)
     {
+        //读取PB7引脚为高电平 &&  大于2次都是高电平
         if ((HAL_GPIO_ReadPin(GPIOB, EEPROM_I2C_SDA_PIN) == GPIO_PIN_SET) && (i >= 1))
         {
-            break;
+            break;      //跳出循环
         }
-        HAL_GPIO_WritePin(GPIOB, EEPROM_I2C_SCL_PIN, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(GPIOB, EEPROM_I2C_SCL_PIN, GPIO_PIN_RESET);   //PB7 -->  0
         HAL_Delay(1);
-        HAL_GPIO_WritePin(GPIOB, EEPROM_I2C_SCL_PIN, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(GPIOB, EEPROM_I2C_SCL_PIN, GPIO_PIN_SET);     //PB7 -->  1
         HAL_Delay(1);
     }
 
     /* 手动 STOP：SCL 高电平下 SDA 由低变高 */
-    HAL_GPIO_WritePin(GPIOB, EEPROM_I2C_SDA_PIN, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(GPIOB, EEPROM_I2C_SDA_PIN, GPIO_PIN_RESET);       //
     HAL_Delay(1);
     HAL_GPIO_WritePin(GPIOB, EEPROM_I2C_SCL_PIN, GPIO_PIN_SET);
     HAL_Delay(1);
@@ -56,7 +50,8 @@ static void I2C_EE_BusClear(void)
     HAL_Delay(1);
 }
 
-static void I2C_GPIO_Config(void)
+//配置GPIO
+static HAL_StatusTypeDef I2C_GPIO_Config(void)
 {
     GPIO_InitTypeDef g = {0};
     RCC_PeriphCLKInitTypeDef pc = {0};
@@ -66,7 +61,7 @@ static void I2C_GPIO_Config(void)
     pc.I2c1ClockSelection   = RCC_I2C1CLKSOURCE_PCLK1;
     if (HAL_RCCEx_PeriphCLKConfig(&pc) != HAL_OK)
     {
-        Error_Handler();
+        return HAL_ERROR;
     }
 
     __HAL_RCC_I2C1_CLK_ENABLE();
@@ -78,17 +73,19 @@ static void I2C_GPIO_Config(void)
     g.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
     g.Alternate = EEPROM_I2C_AF;
     HAL_GPIO_Init(GPIOB, &g);
+    return HAL_OK;
 }
 
+//配置I2C
 static HAL_StatusTypeDef I2C_Mode_Config(void)
 {
     I2C_Handle.Instance               = EEPROM_I2C;
     I2C_Handle.Init.Timing            = EEPROM_I2C_TIMING;
     I2C_Handle.Init.OwnAddress1       = 0;
-    I2C_Handle.Init.AddressingMode    = I2C_ADDRESSINGMODE_7BIT;
-    I2C_Handle.Init.DualAddressMode   = I2C_DUALADDRESS_DISABLE;
+    I2C_Handle.Init.AddressingMode    = I2C_ADDRESSINGMODE_7BIT;    //7位地址
+    I2C_Handle.Init.DualAddressMode   = I2C_DUALADDRESS_DISABLE;    
     I2C_Handle.Init.OwnAddress2       = 0;
-    I2C_Handle.Init.OwnAddress2Masks  = I2C_OA2_NOMASK;
+    I2C_Handle.Init.OwnAddress2Masks  = I2C_OA2_NOMASK;             
     I2C_Handle.Init.GeneralCallMode   = I2C_GENERALCALL_DISABLE;
     I2C_Handle.Init.NoStretchMode     = I2C_NOSTRETCH_DISABLE;
 
@@ -108,6 +105,7 @@ static HAL_StatusTypeDef I2C_Mode_Config(void)
     return HAL_OK;
 }
 
+//等待I2C1总线就绪
 static uint32_t I2C_EE_WaitReady(uint32_t timeout_ms)
 {
     uint32_t t0 = HAL_GetTick();
@@ -124,13 +122,16 @@ static uint32_t I2C_EE_WaitReady(uint32_t timeout_ms)
 uint32_t I2C_EE_Init(void)
 {
     HAL_Delay(10);                    /* 等电源稳定 / EEPROM POR 完成 */
-    I2C_EE_BusClear();                /* 先释放可能被拽低的 SDA */
-    I2C_GPIO_Config();
+    I2C_EE_BusClear();                      /* 先释放可能被拽低的 SDA */
+    if (I2C_GPIO_Config() != HAL_OK)
+    {
+        return (uint32_t)HAL_ERROR;
+    }
     if (I2C_Mode_Config() != HAL_OK)
     {
         return (uint32_t)HAL_ERROR;
     }
-    return I2C_EE_WaitReady(EEPROM_READY_TIMEOUT_MS);
+    return I2C_EE_WaitReady(EEPROM_READY_TIMEOUT_MS);       // TIMEOUT / OK
 }
 
 uint32_t I2C_EE_PageWrite(uint8_t *pBuffer, uint16_t WriteAddr, uint8_t NumByteToWrite)
@@ -153,11 +154,13 @@ uint32_t I2C_EE_PageWrite(uint8_t *pBuffer, uint16_t WriteAddr, uint8_t NumByteT
     return I2C_EE_WaitReady(EEPROM_READY_TIMEOUT_MS);  /* 等内部写周期 ACK */
 }
 
+//
 uint32_t I2C_EE_ByteWrite(uint8_t *pBuffer, uint16_t WriteAddr)
 {
     return I2C_EE_PageWrite(pBuffer, WriteAddr, 1u);
 }
 
+//连续写页
 uint32_t I2C_EE_BufferWrite(uint8_t *pBuffer, uint16_t WriteAddr, uint16_t NumByteToWrite)
 {
     uint32_t st = HAL_OK;
@@ -172,12 +175,14 @@ uint32_t I2C_EE_BufferWrite(uint8_t *pBuffer, uint16_t WriteAddr, uint16_t NumBy
     /* 未页对齐先补齐当前页，再整页写，最后写余数 */
     if ((WriteAddr % EEPROM_PAGESIZE) != 0u)
     {
-        uint16_t off = WriteAddr % EEPROM_PAGESIZE;
-        remain = EEPROM_PAGESIZE - off;
-        uint16_t n = (NumByteToWrite < remain) ? NumByteToWrite : remain;
-        st = I2C_EE_PageWrite(pBuffer, WriteAddr, (uint8_t)n);
+        uint16_t off = WriteAddr % EEPROM_PAGESIZE;                             //第一页写的起始点
+        remain = EEPROM_PAGESIZE - off;                                         //对于本页还可以写的字节数
+        uint16_t n = (NumByteToWrite < remain) ? NumByteToWrite : remain;       //判断 n为实际能写的
+        st = I2C_EE_PageWrite(pBuffer, WriteAddr, (uint8_t)n);  
         if (st != HAL_OK) return st;
-        WriteAddr += n; pBuffer += n; NumByteToWrite -= n;
+        WriteAddr += n;                //写地址前移 
+        pBuffer += n;                  //读取地址前移
+        NumByteToWrite -= n;           //剩余字节数减少
     }
 
     while (NumByteToWrite >= EEPROM_PAGESIZE)
@@ -205,71 +210,85 @@ uint32_t I2C_EE_BufferRead(uint8_t *pBuffer, uint16_t ReadAddr, uint16_t NumByte
                                       pBuffer, NumByteToRead, EEPROM_TIMEOUT_MS);
 }
 
-static void EE_PrintBuf(const char *tag, uint8_t *buf, uint16_t n)
-{
-    printf("%s", tag);
-    for (uint16_t i = 0; i < n; i++)
-    {
-        printf("0x%02X ", buf[i]);
-    }
-    printf("\r\n");
-}
+
+
+/* ======================= 测试参数 ======================= */
+/* AT24C128：16KB、每页 64B。这里选 256B，会跨越 4 个 64B 页，
+   顺便覆盖 I2C_EE_BufferWrite 的自动分页逻辑，避免只测单页"假通过"。 */
+#define EEP_TEST_START_ADDR     0x0000u     /* 测试起始地址 */
+#define EEP_TEST_DATA_SIZE      256u        /* 测试数据长度（= 4 × 64B 页） */
+
+static uint8_t s_test_wr_buf[EEP_TEST_DATA_SIZE];
+static uint8_t s_test_rd_buf[EEP_TEST_DATA_SIZE];
 
 /**
-  * 精简 EEPROM 测试：
-  *   测试1：0x0000 写读 32 字节（基本读写）
-  *   测试2：0x003C 写读 16 字节（跨 64B 页边界：60~63 -> 64~75）
-  * 返回值：1 = 全部通过，0 = 失败（各阶段状态码存 g_ee_diag）
-  */
+  * @brief  I2C(AT24C128) 读写测试
+  * @param  无
+  * @retval 正常返回 1，不正常返回 0
+ **/
 uint8_t I2C_Test(void)
 {
-    uint8_t tx1[32], rx1[32];
-    uint8_t tx2[16], rx2[16];
-    uint32_t si, w1, r1, w2, r2;
+    uint16_t i;
+    uint32_t st;
 
-    for (int i = 0; i < 32; i++) tx1[i] = (uint8_t)i;
-    for (int i = 0; i < 16; i++) tx2[i] = (uint8_t)(0x80 + i);
-    memset(rx1, 0, sizeof(rx1));
-    memset(rx2, 0, sizeof(rx2));
-
-    si = I2C_EE_Init();
-    g_ee_diag[0] = si;
-    printf("[EE] I2C_EE_Init st = %lu (%s)\r\n",
-           (unsigned long)si, si == HAL_OK ? "OK" : "FAIL");
-
-    if (si != HAL_OK)
+    /* ---------- 0. 初始化 ---------- */
+    st = I2C_EE_Init();
+    if (st != (uint32_t)HAL_OK)
     {
-        printf("[EE] 初始化无应答! Err=0x%lX SCL=%d SDA=%d (请查 EEPROM 供电引脚电压)\r\n",
-               (unsigned long)HAL_I2C_GetError(&I2C_Handle),
-               HAL_GPIO_ReadPin(GPIOB, EEPROM_I2C_SCL_PIN),
-               HAL_GPIO_ReadPin(GPIOB, EEPROM_I2C_SDA_PIN));
-        g_ee_diag[5] = 0;
-        g_ee_diag[6] = HAL_I2C_GetError(&I2C_Handle);
-        return 0u;
+        printf("[TEST] I2C_EE_Init FAIL: %lu\r\n", (unsigned long)st);
+        return 0;
     }
 
-    w1 = I2C_EE_BufferWrite(tx1, 0x0000, 32);
-    r1 = (w1 == HAL_OK) ? I2C_EE_BufferRead(rx1, 0x0000, 32) : (uint32_t)HAL_ERROR;
+    /* ---------- 1. 填充测试数据 0x00, 0x01, ..., 0xFF ---------- */
+    for (i = 0u; i < EEP_TEST_DATA_SIZE; i++)
+    {
+        s_test_wr_buf[i] = (uint8_t)i;
+    }
 
-    w2 = I2C_EE_BufferWrite(tx2, 0x003C, 16);
-    r2 = (w2 == HAL_OK) ? I2C_EE_BufferRead(rx2, 0x003C, 16) : (uint32_t)HAL_ERROR;
+    printf("\r\n[TEST] Data ReadIn (addr=0x%04X, len=%u):\r\n",
+           EEP_TEST_START_ADDR, (unsigned)EEP_TEST_DATA_SIZE);
+    for (i = 0u; i < EEP_TEST_DATA_SIZE; i++)
+    {
+        printf("0x%02X ", s_test_wr_buf[i]);
+        if ((i % 16u) == 15u) printf("\r\n");
+    }
+    printf("\r\n");
 
-    g_ee_diag[1] = w1; g_ee_diag[2] = r1;
-    g_ee_diag[3] = w2; g_ee_diag[4] = r2;
+    /* ---------- 2. 写入 EEPROM（BufferWrite 内部  自动分页  + 等写周期） ---------- */
+    st = I2C_EE_BufferWrite(s_test_wr_buf, EEP_TEST_START_ADDR, EEP_TEST_DATA_SIZE);
+    if (st != (uint32_t)HAL_OK)
+    {
+        printf("[TEST] BufferWrite FAIL: %lu\r\n", (unsigned long)st);
+        return 0;
+    }
 
-    printf("[EE] Test1 @0x0000  st(w/r)=%lu/%lu\r\n", (unsigned long)w1, (unsigned long)r1);
-    EE_PrintBuf("  Write: ", tx1, 32);
-    EE_PrintBuf("  Read : ", rx1, 32);
+    /* ---------- 3. 读回 EEPROM ---------- */
+    st = I2C_EE_BufferRead(s_test_rd_buf, EEP_TEST_START_ADDR, EEP_TEST_DATA_SIZE);
+    if (st != (uint32_t)HAL_OK)
+    {
+        printf("[TEST] BufferRead FAIL: %lu\r\n", (unsigned long)st);
+        return 0;
+    }
 
-    printf("[EE] Test2 @0x003C(跨页) st(w/r)=%lu/%lu\r\n", (unsigned long)w2, (unsigned long)r2);
-    EE_PrintBuf("  Write: ", tx2, 16);
-    EE_PrintBuf("  Read : ", rx2, 16);
+    /* ---------- 4. 逐字节比对 ---------- */
+    printf("[TEST] Data ReadOut:\r\n");
+    for (i = 0u; i < EEP_TEST_DATA_SIZE; i++)
+    {
+        printf("0x%02X ", s_test_rd_buf[i]);
+        if ((i % 16u) == 15u) printf("\r\n");
 
-    uint8_t ok = (w1 == HAL_OK) && (r1 == HAL_OK) && (w2 == HAL_OK) && (r2 == HAL_OK) &&
-                 (memcmp(tx1, rx1, 32) == 0) && (memcmp(tx2, rx2, 16) == 0);
+        if (s_test_rd_buf[i] != s_test_wr_buf[i])
+        {
+            printf("\r\n[TEST] error: data different!!! @ 0x%04X, wr=0x%02X rd=0x%02X\r\n",
+                   (unsigned)(EEP_TEST_START_ADDR + i),
+                   s_test_wr_buf[i], s_test_rd_buf[i]);
+            return 0;
+        }
+    }
+    printf("\r\n");
 
-    printf("[EE] RESULT: %s\r\n", ok ? "PASS" : "FAIL");
-    g_ee_diag[5] = ok;
-    g_ee_diag[6] = HAL_I2C_GetError(&I2C_Handle);
-    return ok;
+    printf("[TEST] I2C(AT24C128) Test successfully!\r\n\r\n");
+    return 1;
 }
+
+

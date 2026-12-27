@@ -1,5 +1,5 @@
 /*
- * board_init.h —— STM32L431 板级基础初始化（时钟 80MHz / 电源域 GPIO / 调试串口）
+ * board_init.h —— STM32L431 GCC 平台适配层（FPU / DWT 时基 / HAL_Init）
  */
 #ifndef __BOARD_INIT_H__
 #define __BOARD_INIT_H__
@@ -12,7 +12,7 @@ extern "C" {
 
 
 
-/* 系统基础初始化：HAL_Init -> 时钟 MSI+PLL 80MHz -> 3V3 电源开关 GPIO -> 调试串口 */
+/* 平台预初始化：FPU 使能 + DWT 计数器 + HAL_Init（时钟/电源/串口见 BSP/bsp_*.c） */
 void System_Init(void);
 
 /* 统一错误处理（与 HAL 弱回调约定一致） */

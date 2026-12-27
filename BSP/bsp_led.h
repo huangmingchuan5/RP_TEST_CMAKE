@@ -15,11 +15,12 @@
 
 
 #define LED_TOGGLE                  digitalToggle(LED_GPIO_PORT,LED_PIN)
-#define LED_ON                      digitalLo(LED_GPIO_PORT,LED_PIN)        //娴ｅ海鏁搁獮铏�澧﹀��锟絃ED
-#define LED_OFF                     digitalHi(LED_GPIO_PORT,LED_PIN)        //妤傛�兼暩楠炲啿鍙ч梻锟�
+#define LED_ON                      digitalLo(LED_GPIO_PORT,LED_PIN)        //低电平点亮 LED
+#define LED_OFF                     digitalHi(LED_GPIO_PORT,LED_PIN)        //高电平熄灭 LED
 
 
 void LED_GPIO_Config(void);
+void LED_SetState(uint8_t on);
 
 
 #endif     /* BSP_LED.h */

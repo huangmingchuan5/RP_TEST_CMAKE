@@ -12,24 +12,28 @@ CMake + GCC + Ninja + **ThreadX 6.4.0 + FileX 6.4.0 + NetXDUO 6.4.0**（Cortex-M
 | 工具链 | arm-none-eabi-gcc 15.3 + CMake + Ninja（`-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard`） |
 | HAL | STM32L4xx HAL + CMSIS（Drivers/，与 RP_BASE_CMAKE 同一套） |
 | 时钟 | MSI 4MHz → PLL → SYSCLK 80MHz（与 RP_BASE_CMAKE 一致） |
-| 调试串口 | USART1 PA9(TX) / PA10(RX)，115200-8-N-1（`platform/board_init.h` 的 `DEBUG_UART_BAUDRATE`） |
+| 调试串口 | USART1 PA9(TX) / PA10(RX)，115200-8-N-1（`BSP/bsp_uart.h` 的 `DEBUG_UART_BAUDRATE`，句柄 `huart1`） |
 
 ## 目录结构
 
 ```
-RP_TEST_CMAKE/
-├── APP/main.c              最小应用：System_Init -> LED/KEY 初始化 -> 按键翻转 LED + 串口打印
-├── BSP/                    已测板级代码（L4 HAL）
-│   ├── BSP_KEY.c/.h        Key_GPIO_Config() / Key_Scan()，PA0 输入
-│   ├── BSP_LED.c/.h        LED_GPIO_Config() / LED_ON / LED_OFF / LED_TOGGLE，PA2 低电平点亮
-│   └── bsp_ee.c/.h         空壳，待实现
-├── platform/
-│   ├── board_init.c/.h     System_Init(): HAL_Init / 时钟 80MHz / 3V3 电源开关 GPIO /
-│   │                       USART1 115200 / SysTick_Handler(HAL_IncTick) / Error_Handler
+RP_TEST_CMAKE/               （BSP/ 与 APP/main.c 与公司 Keil 工程 RP_TEST/L431 保持一致）
+├── APP/main.c              v2 测试应用：EEPROM 综合测试 + 掉电计数 + 按键翻转 LED + 串口命令交互
+├── BSP/                    板级驱动（L4 HAL，自配置，不依赖 CubeMX 生成文件）
+│   ├── includes.h          BSP 头文件汇总（stm32l4xx_hal / tx_api / stdio / string / math + 各 bsp_*.h）
+│   ├── bsp_sys.c/.h        SystemClock_Config()：MSI 4MHz -> PLL -> 80MHz
+│   ├── bsp_power.c/.h      POWER_Init()：PB2(3V3_UNI) / PE7(3V3_RTC) / PE8(3V3_WIFI) 低电平导通
+│   ├── bsp_uart.c/.h       USART1_Init() / huart1：调试串口 PA9 TX / PA10 RX，115200-8-N-1
+│   ├── bsp_key.c/.h        Key_GPIO_Config() / Key_Scan(GPIOx,PIN)，PA0 输入，高电平有效
+│   ├── bsp_led.c/.h        LED_GPIO_Config() / LED_ON / LED_OFF / LED_TOGGLE，PA2 低电平点亮
+│   ├── bsp_ee.c/.h         AT24C128 EEPROM（I2C1 PB6/PB7，100kHz）：读写 API + I2C_Test() 三项综合测试
+│   └── bsp_imu.c/.h        LSM6DSV32X（SPI1 PA1/PA6/PA7 + CS PA4）：寄存器读写 / 数据读取 / 自测
+├── platform/               GCC 平台适配层（与 Keil AC6/MicroLIB 的差异只在这里）
+│   ├── board_init.c/.h     System_Init(): FPU 使能 + DWT 计数 + HAL_Init；DWT 版 HAL_Delay / HAL_GetTick
 │   ├── system_stm32l4xx.c  CMSIS 系统初始化
 │   ├── stm32l4xx_hal_conf.h
 │   ├── syscalls.c sysmem.c newlib-nano 系统调用
-│   ├── retarget.c          printf -> __io_putchar -> HAL_UART_Transmit(&debug_uart_handle)
+│   ├── retarget.c          printf -> __io_putchar -> HAL_UART_Transmit(&huart1)
 │   └── gcc_compat.h        Keil 关键字兼容（__packed）
 ├── Drivers/                CMSIS + STM32L4xx_HAL_Driver（来自 RP_BASE_CMAKE）
 ├── startup_stm32l431xx.s   GCC 启动文件
@@ -46,19 +50,21 @@ RP_TEST_CMAKE/
 ./run.sh flash    # 编译并用 OpenOCD(DAPLink) 烧录
 ```
 
-当前产物：FLASH 约 27 KB / 256 KB，RAM 约 2.5 KB / 48 KB。
+当前产物（Debug -O0）：FLASH 约 40 KB / 256 KB，RAM 约 14 KB / 48 KB。
 新增业务 `.c` 直接放 `APP/` 或 `BSP/`，CMake 自动收集，无需改 CMakeLists。
 
-## 初始化顺序（platform/board_init.c）
+## 初始化顺序（main.c + BSP + platform）
 
-1. `HAL_Init()`：SysTick 1ms（`HAL_Delay` / `HAL_GetTick` 直接用），NVIC 优先级分组 4
-2. `SystemClock_Config()`：`HAL_PWREx_ControlVoltageScaling(SCALE1)` + MSI+PLL → 80MHz
-   （与 RP_BASE_CMAKE/Core/Src/main.c 参数一致）
-3. `Board_Power_Init()`：PB2(3V3_UNI) 低、PE7(3V3_RTC) 低、PE8(3V3_WIFI) 高
-   （与原 `Core/Src/gpio.c` 的 `MX_GPIO_Init` 一致）
-4. `DebugUart_Init(115200)`：USART1 PA9/PA10 AF7
+与公司 Keil 工程 `Project/MDK-ARM(AC6)/L431/main.c` 一致：
 
-`SysTick_Handler()` 在 `board_init.c` 中实现（调用 `HAL_IncTick()`），未使用 CubeMX 的 `stm32l4xx_it.c`。
+1. `System_Init()`（platform/board_init.c）：使能 FPU → DWT 计数器 → `HAL_Init()`（NVIC 分组 4，`HAL_InitTick` 为空操作）
+2. `SystemClock_Config()`（BSP/bsp_sys.c）：`HAL_PWREx_ControlVoltageScaling(SCALE1)` + MSI+PLL → 80MHz
+3. `USART1_Init()`（BSP/bsp_uart.c）：USART1 PA9/PA10 AF7，115200-8-N-1，句柄 `huart1`
+4. `tx_kernel_enter()` → `tx_application_define()` 创建 `AppTaskStart`（优先级 3）
+5. `AppTaskStart`：`POWER_Init()`（PB2/PE7/PE8 拉低导通）→ LED/KEY 初始化 → 20ms 后创建
+   `AppTaskKey`（优先级 4）与 `AppTaskEE`（优先级 5）
+
+`SysTick_Handler()` 由 ThreadX 的 `tx_initialize_low_level.S` 提供（1ms 节拍），本工程不再用 `HAL_IncTick`。
 
 ## 说明
 
@@ -76,7 +82,7 @@ RP_TEST_CMAKE/
    未启用的模块编译为空文件，不占 Flash，实际用到的函数才链接进来（`--gc-sections`）。
 3. **业务驱动放 `BSP/` 或 `platform/`、应用放 `APP/`**：三者都是自动 glob，新增 `.c` 不用改 CMakeLists。
 4. **外设 MSP 初始化要自己写**：本工程不用 CubeMX 的 `*_hal_msp.c`，时钟/GPIO/AF/NVIC 配置
-   直接在驱动初始化函数里写（参考 `platform/board_init.c` 的 `DebugUart_Init()`），
+   直接在驱动初始化函数里写（参考 `BSP/bsp_uart.c` 的 `USART1_Init()`），
    或实现 `HAL_xxx_MspInit()` 弱函数回调。
 
 示例：I2C1 EEPROM（AT24C128C）驱动 `BSP/bsp_ee.c` 即按“自配置”方式编写：
@@ -110,18 +116,19 @@ Timing（100kHz @ PCLK1=80MHz → `0x10D19CE4`）、模拟滤波，并提供句�
   内核启动后用 `_tx_time_get()`。
 - `System_Init()` 开头显式开启 FPU（`SCB->CPACR`）与 DWT `CYCCNT`。
 
-### 当前 main.c 的运行流程
+### 当前 main.c 的运行流程（v2，2026-12-25 与公司 Keil 工程同步）
 
-`main()`：`System_Init()` → LED/KEY 初始化 → 打印启动信息 → `tx_kernel_enter()`。
-`tx_application_define()`：`fx_system_initialize()`、`nx_system_initialize()`、创建 8KB NetX 包池、创建启动任务。
-`AppTaskStart()`（优先级 5，栈 4KB）：
-1. FileX 自测：16KB RAM 盘格式化(FAT12) → 打开 → 创建 `RPTEST.TXT` → 写入 → 重开读回校验；
-2. NetXDUO 自测：创建 IPv4 接口 `192.168.1.100`（UDP/TCP 使能，占位网卡驱动），UDP socket 绑定 `12345` 端口，
-   向本机 IP 发包走 NetX 内部回环并收回来做内容校验；
-3. 进入按键翻转 LED 循环（10ms 睡眠让出 CPU）。
+`main()`：`System_Init()` → `SystemClock_Config()` → `USART1_Init()` → 打印 banner/帮助 → `tx_kernel_enter()`。
+`tx_application_define()`：仅创建启动任务 `AppTaskStart`（优先级 3）。
+`AppTaskStart()`：`POWER_Init()` → LED/KEY 初始化 → `tx_thread_sleep(20)` → 创建 `AppTaskKey`(4) / `AppTaskEE`(5)，
+之后每 2s 打印心跳 `[HB] up=.. key=.. led=.. ee=..`。
+`AppTaskEE()`：上电执行一次 `I2C_Test()`（单页 0x0000 / 跨页 0x003C / 高地址 0x2000，动态数据校验）
++ `EE_BootCounter_Test()`（0x0100 魔数 "BOOT"、0x0104 开机计数自增并读回校验）；收到串口 `e` 再跑一次 `I2C_Test()`。
+`AppTaskKey()`：10ms 轮询按键（PA0 高电平有效，消抖后翻转 PA2 LED）并轮询串口命令：
+`e` 重跑 EEPROM 测试 / `l` 翻转 LED / `s` 打印状态 / `h`(或 `?`) 帮助。
 
-自测结果同时存于全局变量 `g_filex_test_pass` / `g_netx_test_pass`（1=通过），串口 115200 也会打印 `PASS`。
-资源参考（Debug -O0）：FLASH 约 109KB / 256KB，主 RAM 约 36.7KB / 48KB，SRAM2 16KB（RAM 盘）。
+任务栈：三个任务各 2048B（GCC newlib-nano 的 printf 栈占用大于 Keil MicroLIB，公司工程为 1024/1024/2048）。
+资源参考（Debug -O0）：FLASH 约 40KB / 256KB，主 RAM 约 14KB / 48KB。
 
 ### 接真实硬件还需要做的（后续）
 

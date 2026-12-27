@@ -16,7 +16,7 @@ extern "C" {
 #define KEY_DEBOUCE_TIME                10  //消抖时间 --> 10ms
 
 void Key_GPIO_Config(void);
-//閹碉拷閹诲繑瀵滈柨锟�
+//按键扫描（GPIOx/GPIO_PIN 传入要扫描的按键；消抖并等待释放后返回 KEY_ON）
 uint8_t Key_Scan(GPIO_TypeDef* GPIOx, uint16_t GPIO_PIN);
 
 

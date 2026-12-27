@@ -1,82 +1,193 @@
-/*
-*********************************************************************************************************
-*   精简测试：ThreadX 启动任务跑 EEPROM 读写测试
-*   - 电源开关：低电平导通（PB2/PE7/PE8 拉低），上电延时 50ms 等电源稳定
-*   - 上电执行一次 I2C_Test()（32B 基本写读 + 跨页 16B 写读），之后每 2s 只读打印一次（不磨损 EEPROM）
-*   - 按一下 PA0 按键：翻转 LED 并重新执行一次完整写读测试
-*********************************************************************************************************
-*/
+#include "main.h"
 
-#include "board_init.h"
-#include "BSP_LED.h"
-#include "BSP_KEY.h"
-#include "bsp_uart.h"
-#include "bsp_ee.h"
-#include <stdio.h>
-#include <string.h>
-
-#include "tx_api.h"
-
-#define APP_CFG_TASK_START_PRIO      5u
-#define APP_CFG_TASK_START_STK_SIZE  2048u
 
 static TX_THREAD AppTaskStartTCB;
-static uint64_t  AppTaskStartStk[APP_CFG_TASK_START_STK_SIZE / 8];
+static uint64_t  AppTaskStartStk[2048u / 8u];
+
+static TX_THREAD AppTaskKeyTCB;
+static uint64_t  AppTaskKeyStk[2048u / 8u];
+
+static TX_THREAD AppTaskEETCB;
+static uint64_t  AppTaskEEStk[2048u / 8u];
+
+static TX_THREAD AppTaskRTCTCB;
+static uint64_t  AppTaskRTCStk[2048u / 8u];
+
+extern volatile uint8_t  g_led_state;      /* 1=LED点亮, 0=LED熄灭 */   //外部声明不要赋予初值
 
 static void AppTaskStart(ULONG thread_input);
+static void AppTaskKey(ULONG thread_input);
+static void AppTaskEE(ULONG thread_input);
+static void AppTaskRTC(ULONG thread_input);
+
 
 int main(void)
 {
-    System_Init();             /* 时钟80MHz + 电源低电平导通 + 50ms稳定 + 调试串口USART1 115200 */
+    System_Init();          //此处初始化POWER电源
 
-    LED_GPIO_Config();
-    Key_GPIO_Config();
+    if (SystemClock_Config() != HAL_OK)
+    {
+        while (1) { }
+    }
+    if (USART1_Init() != HAL_OK)
+    {
+        while (1) { }
+    }
 
-    printf("\r\n========================================\r\n");
-    printf("RP_TEST_CMAKE EEPROM Mini Test (I2C1 100kHz)\r\n");
-    printf("========================================\r\n");
-
-    tx_kernel_enter();
+    printf("\r\n=== RP Test is LOADING....... ===\r\n");
+    tx_kernel_enter();   /* 正常情况下不会返回 */
     while (1) { }
 }
 
+/* 创建启动任务的任务 */
 void tx_application_define(void *first_unused_memory)
 {
+    UINT st;
     (void)first_unused_memory;
-    tx_thread_create(&AppTaskStartTCB, "AppTaskStart", AppTaskStart, 0,
-                     &AppTaskStartStk[0], APP_CFG_TASK_START_STK_SIZE,
-                     APP_CFG_TASK_START_PRIO, APP_CFG_TASK_START_PRIO,
-                     TX_NO_TIME_SLICE, TX_AUTO_START);
+
+    st = tx_thread_create(&AppTaskStartTCB, "AppTaskStart", AppTaskStart, 0,
+                          &AppTaskStartStk[0], sizeof(AppTaskStartStk),
+                          3u, 3u, TX_NO_TIME_SLICE, TX_AUTO_START);
+
+    if (st != TX_SUCCESS)
+    {
+        printf("[INIT] AppTaskStart create failed  (LED OFF): 0x%02X\r\n", st);
+        LED_OFF;
+    }
 }
 
+/* 启动任务：完成GPIO 初始化后拉起两个测试任务，并周期打印心跳 */
 static void AppTaskStart(ULONG thread_input)
+{
+    UINT st_key, st_ee, st_rtc;
+    (void)thread_input;
+
+    LED_GPIO_Config();   /* 初始化 LED(PA2)，默认熄灭 */
+    Key_GPIO_Config();   /* 初始化按键(PA0) */
+
+    tx_thread_sleep(20u);   /* 等外设电源稳定 */
+
+    st_key = tx_thread_create(&AppTaskKeyTCB, "AppTaskKey", AppTaskKey, 0,
+                              &AppTaskKeyStk[0], sizeof(AppTaskKeyStk),
+                              4u, 4u, TX_NO_TIME_SLICE, TX_AUTO_START);
+
+    st_ee  = tx_thread_create(&AppTaskEETCB, "AppTaskEE", AppTaskEE, 0,
+                              &AppTaskEEStk[0], sizeof(AppTaskEEStk),
+                              5u, 5u, TX_NO_TIME_SLICE, TX_AUTO_START);
+    st_rtc = tx_thread_create(&AppTaskRTCTCB, "AppTaskRTC", AppTaskRTC, 0,
+                               &AppTaskRTCStk[0], sizeof(AppTaskRTCStk),
+                               6u, 6u, TX_NO_TIME_SLICE, TX_AUTO_START);
+
+    if (st_key != TX_SUCCESS)
+    {
+        printf("[START] AppTaskKey create failed: 0x%02X\r\n", st_key);
+    }
+
+    if (st_ee != TX_SUCCESS)
+    {
+        printf("[START] AppTaskEE create failed: 0x%02X\r\n", st_ee);
+    }
+
+
+    if (st_rtc != TX_SUCCESS)
+    {
+        printf("[START] AppTaskRTC create failed: 0x%02X\r\n", st_rtc);
+    }
+    
+    
+    while (1)
+    {
+        tx_thread_sleep(2000u);
+    }
+}
+
+/* EEPROM 测试任务：上电自动执行一次，此后根据串口命令标志触发 */
+static void AppTaskEE(ULONG thread_input)
 {
     (void)thread_input;
 
-    uint8_t pass = I2C_Test();
-    if (pass) { LED_ON; } else { LED_OFF; }
+    uint32_t st_test = I2C_Test();
 
-    uint8_t read_back[16];
-    uint8_t expect[16];
-    for (int i = 0; i < 16; i++) expect[i] = (uint8_t)i;
 
     while (1)
     {
-        /* 按键触发：重跑一次完整写读测试（平时不循环写，保护 EEPROM 寿命） */
-        if (Key_Scan(KEY_GPIO_PORT, KEY_PIN) == KEY_ON)
+        if(st_test == 1)
         {
-            LED_TOGGLE;
-            printf("[KEY] Re-run EEPROM test...\r\n");
-            if (I2C_Test()) { LED_ON; } else { LED_OFF; }
+            LED_ON;
+            printf("[EE_TASK] done, result=%s\r\n", "EEPROM_TEST_PASS!!!");
         }
-
-        /* 每 2s 只读一次 0x0000 前 16 字节，随时打开串口都能看到结果 */
-        uint32_t rs = I2C_EE_BufferRead(read_back, 0x0000, 16);
-        int match = (rs == HAL_OK) && (memcmp(read_back, expect, 16) == 0);
-        printf("[EE periodic read] st=%lu %s data: ", (unsigned long)rs, match ? "MATCH" : "NO-MATCH");
-        for (int i = 0; i < 16; i++) printf("%02X ", read_back[i]);
-        printf("\r\n");
-
-        tx_thread_sleep(2 * TX_TIMER_TICKS_PER_SECOND);  /* 2s */
+        tx_thread_sleep(2000u);
     }
 }
+
+
+/* 按键 + 串口命令任务：按键消抖后翻转 LED */
+static void AppTaskKey(ULONG thread_input)
+{
+    uint8_t last = KEY_OFF;
+    (void)thread_input;
+
+    while (1)
+    {
+        uint8_t cur = (HAL_GPIO_ReadPin(KEY_GPIO_PORT, KEY_PIN) == KEY_ON) ? KEY_ON : KEY_OFF;
+        if (cur != last)            //翻转
+        {
+            tx_thread_sleep(KEY_DEBOUCE_TIME);   /* 10ms 消抖 */
+            cur = (HAL_GPIO_ReadPin(KEY_GPIO_PORT, KEY_PIN) == KEY_ON) ? KEY_ON : KEY_OFF;  //再次判定
+            if (cur != last)
+            {
+                if (cur == KEY_ON)
+                {
+                    LED_SetState((uint8_t)!g_led_state);                            //g_led_state == 0
+                    printf("[KEY] Pressed -> LED %s\r\n", g_led_state ? "ON" : "OFF");
+                }
+                else
+                {
+                    printf("[KEY] Released (LED stays %s)\r\n", g_led_state ? "ON" : "OFF");
+                }
+                last = cur;
+            }
+        }
+        tx_thread_sleep(10u);
+    }
+}
+
+
+/* RTC 测试任务： */
+static void AppTaskRTC(ULONG thread_input)
+{
+    DS3231_TimeTypeDef t;
+    DS3231_DateTypeDef d;
+    (void)thread_input;
+
+    tx_thread_sleep(20u);   /* 此时 POWER_Init 已打开 3V3_RTC，等电源稳定 */
+
+    if (RTC_Test() == 1U)
+    {
+        printf("[RTC_TASK] RTC_TEST_PASS!!!\r\n");
+    }
+    else
+    {
+        printf("[RTC_TASK] RTC_TEST_FAIL!!!\r\n");
+    }
+
+    while (1)
+    {
+        if (RTC_GetTimeAndDate(&t, &d) == HAL_OK)
+        {
+            printf("[RTC] 20%02u-%02u-%02u wd=%u %02u:%02u:%02u\r\n",
+                   (unsigned)d.Year, (unsigned)d.Month, (unsigned)d.Date,
+                   (unsigned)d.WeekDay, (unsigned)t.Hours,
+                   (unsigned)t.Minutes, (unsigned)t.Seconds);
+        }
+        tx_thread_sleep(1000u);
+    }
+
+}
+
+
+
+
+
+
+
