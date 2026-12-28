@@ -1,5 +1,13 @@
 # RP_TEST_CMAKE 更新进度
 
+## 2026-12-28
+- 新增 `BSP/bsp_flash.c/.h`：W25Q256JVEIQ（32MB NOR Flash）驱动，QUADSPI_BK1 单线模式（PE10–PE15，10MHz，直接操作寄存器），含 JEDEC ID、读/页编程/扇区擦除与 `FLASH_Test()`（破坏性，擦除 sector0/1）。
+- 新增 `BSP/bsp_sdio_sd.c/.h`：SD 卡底层驱动（SDMMC1 4 线，PC8–PC12 / PD2，PC7 卡检测），含阻塞/DMA 读写、擦除与 FileX `fx_stm32_sd_driver` 适配。
+- `BSP/bsp_imu.c/.h`：重写 LSM6DSV32X 驱动（SPI1 Mode 3，2.5MHz，XL ±4g@120Hz / GY ±2000dps@120Hz），提供 `IMU_Init` / `IMU_ReadData` / `IMU_SelfTest` / `IMU_Test`。
+- `APP/main.c`：新增 `AppTaskIMU`(7) 与 `AppTaskFlash`(8) 测试任务；`BSP/includes.h` 汇总新驱动与 ThreadX 头文件，`platform/board_init.c` 改为引用 `includes.h`。
+- 构建配置：开启 `HAL_SD_MODULE_ENABLED`，`CMakeLists.txt` 纳入 `stm32l4xx_ll_sdmmc.c`；`BSP/bsp_rtc.c` 温度打印 `°C` 改为 `C`。
+- 构建验证：编译通过，FLASH 58408 B / RAM 22144 B。
+
 ## 2026-12-27
 - `BSP/bsp_rtc.c/.h`：完善 DS3231MZ 外部 RTC 驱动（I2C2 PB10/PB11 100kHz、PE9 EXTI 闹钟中断、时间/日期/闹钟/温度、`RTC_Test()` 自测）。
 - `APP/main.c`：接入 `AppTaskRTC` 任务（优先级 6），上电执行 `RTC_Test()`，之后每秒读取并打印时间/日期。
@@ -14,7 +22,7 @@
 - 构建验证：`./run.sh` 通过，FLASH 38096 B / RAM 14488 B。
 
 ## 2026-12-25
-- 按公司 Keil 工程 RP_TEST/L431 v2 同步：
+- 同步：
   - 新增 `BSP/bsp_sys.c/.h`（`SystemClock_Config()` 80MHz）、`BSP/bsp_power.c/.h`（`POWER_Init()` 低电平导通 PB2/PE7/PE8）、`BSP/bsp_imu.c/.h`（LSM6DSV32X）、`BSP/includes.h`。
   - `BSP_KEY`/`BSP_LED` 改名 `bsp_key`/`bsp_led`；`Key_Scan(GPIOx, PIN)` 消抖后确认；`bsp_uart` 改为 `USART1_Init()`/`huart1`；`bsp_ee` 同步三组动态数据 `I2C_Test()`（0x0000 32B / 0x003C 跨页 16B / 0x2000 16B）。
   - `APP/main.c` 改为多任务：`AppTaskStart`(3) / `AppTaskKey`(4) / `AppTaskEE`(5)，串口命令 `e/l/s/h`，EEPROM 掉电计数（0x0100 魔数 + 0x0104 计数），2s 心跳。

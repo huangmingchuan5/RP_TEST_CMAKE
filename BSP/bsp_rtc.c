@@ -895,7 +895,7 @@ uint8_t RTC_Test(void)
         //把浮点温度值按 ±DDD.ddd ℃ 格式打印出来
         int32_t milli = (int32_t)(temp_c * 1000.0f);
         long abs_m = (milli < 0) ? -(long)milli : (long)milli;
-        printf("[RTC_TEST] temp=%s%ld.%03ld °C\r\n",
+        printf("[RTC_TEST] temp=%s%ld.%03ld C\r\n",
                (milli < 0) ? "-" : "", abs_m / 1000L, abs_m % 1000L);
     }
     if ((temp_c < -40.0f) || (temp_c > 85.0f))

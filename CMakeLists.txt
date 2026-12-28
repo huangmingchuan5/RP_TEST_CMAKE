@@ -61,6 +61,7 @@ file(GLOB_RECURSE PLATFORM_SOURCES CONFIGURE_DEPENDS
 # ------------------------------------------------------------
 file(GLOB HAL_DRIVER_SOURCES CONFIGURE_DEPENDS
      ${CMAKE_CURRENT_SOURCE_DIR}/Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal*.c
+     ${CMAKE_CURRENT_SOURCE_DIR}/Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_ll_sdmmc.c
 )
 list(FILTER HAL_DRIVER_SOURCES EXCLUDE REGEX "_template\\.c$")
 

@@ -13,13 +13,21 @@ static uint64_t  AppTaskEEStk[2048u / 8u];
 static TX_THREAD AppTaskRTCTCB;
 static uint64_t  AppTaskRTCStk[2048u / 8u];
 
-extern volatile uint8_t  g_led_state;      /* 1=LED点亮, 0=LED熄灭 */   //外部声明不要赋予初值
+static TX_THREAD AppTaskIMUTCB;
+static uint64_t  AppTaskIMUStk[2048u / 8u];
+
+static TX_THREAD AppTaskFlashTCB;
+static uint64_t  AppTaskFlashStk[2048u / 8u];
+
 
 static void AppTaskStart(ULONG thread_input);
 static void AppTaskKey(ULONG thread_input);
 static void AppTaskEE(ULONG thread_input);
 static void AppTaskRTC(ULONG thread_input);
+static void AppTaskIMU(ULONG thread_input);
+static void AppTaskFlash(ULONG thread_input);
 
+extern volatile uint8_t  g_led_state;      /* 1=LED点亮, 0=LED熄灭 */   //外部声明不要赋予初值
 
 int main(void)
 {
@@ -34,7 +42,7 @@ int main(void)
         while (1) { }
     }
 
-    printf("\r\n=== RP Test is LOADING....... ===\r\n");
+    printf("\r\n=== RP TEST IS LOADING....... ===\r\n");
     tx_kernel_enter();   /* 正常情况下不会返回 */
     while (1) { }
 }
@@ -59,7 +67,7 @@ void tx_application_define(void *first_unused_memory)
 /* 启动任务：完成GPIO 初始化后拉起两个测试任务，并周期打印心跳 */
 static void AppTaskStart(ULONG thread_input)
 {
-    UINT st_key, st_ee, st_rtc;
+    UINT st_key, st_ee, st_rtc,st_imu,st_flash;
     (void)thread_input;
 
     LED_GPIO_Config();   /* 初始化 LED(PA2)，默认熄灭 */
@@ -70,14 +78,21 @@ static void AppTaskStart(ULONG thread_input)
     st_key = tx_thread_create(&AppTaskKeyTCB, "AppTaskKey", AppTaskKey, 0,
                               &AppTaskKeyStk[0], sizeof(AppTaskKeyStk),
                               4u, 4u, TX_NO_TIME_SLICE, TX_AUTO_START);
-
     st_ee  = tx_thread_create(&AppTaskEETCB, "AppTaskEE", AppTaskEE, 0,
                               &AppTaskEEStk[0], sizeof(AppTaskEEStk),
                               5u, 5u, TX_NO_TIME_SLICE, TX_AUTO_START);
     st_rtc = tx_thread_create(&AppTaskRTCTCB, "AppTaskRTC", AppTaskRTC, 0,
                                &AppTaskRTCStk[0], sizeof(AppTaskRTCStk),
                                6u, 6u, TX_NO_TIME_SLICE, TX_AUTO_START);
+    st_imu = tx_thread_create(&AppTaskIMUTCB, "AppTaskIMU", AppTaskIMU, 0,
+                               &AppTaskIMUStk[0], sizeof(AppTaskIMUStk),
+                               7u, 7u, TX_NO_TIME_SLICE, TX_AUTO_START);
 
+    st_flash = tx_thread_create(&AppTaskFlashTCB, "AppTaskFlash", AppTaskFlash, 0,
+                               &AppTaskFlashStk[0], sizeof(AppTaskFlashStk),
+                               8u, 8u, TX_NO_TIME_SLICE, TX_AUTO_START);
+                               
+                               
     if (st_key != TX_SUCCESS)
     {
         printf("[START] AppTaskKey create failed: 0x%02X\r\n", st_key);
@@ -88,13 +103,20 @@ static void AppTaskStart(ULONG thread_input)
         printf("[START] AppTaskEE create failed: 0x%02X\r\n", st_ee);
     }
 
-
     if (st_rtc != TX_SUCCESS)
     {
         printf("[START] AppTaskRTC create failed: 0x%02X\r\n", st_rtc);
     }
     
-    
+    if (st_imu != TX_SUCCESS)
+    {
+        printf("[START] AppTaskIMU create failed: 0x%02X\r\n", st_imu);
+    }
+    if (st_flash != TX_SUCCESS)
+    {
+        printf("[START] AppTaskFlash create failed: 0x%02X\r\n", st_flash);
+    }
+
     while (1)
     {
         tx_thread_sleep(2000u);
@@ -185,9 +207,43 @@ static void AppTaskRTC(ULONG thread_input)
 
 }
 
+static void AppTaskIMU(ULONG thread_input)
+{
+    IMU_Data_t d;
+    (void)thread_input;
 
+    tx_thread_sleep(20u);
 
+    if (IMU_Test() == 0u)
+    {
+        printf("[IMU_TASK] IMU_TEST_FAIL!!!\r\n");
+        while (1) { tx_thread_sleep(2000u); }
+    }
+    printf("[IMU_TASK] IMU_TEST_PASS!!!\r\n");
 
+    while (1)
+    {
+        if (IMU_ReadData(&d) == HAL_OK)
+        {
+            printf("[IMU] A=[%+.3f %+.3f %+.3f]g G=[%+.2f %+.2f %+.2f]dps T=%.2fC\r\n",
+                   d.ax_g, d.ay_g, d.az_g,
+                   d.gx_dps, d.gy_dps, d.gz_dps, d.temp_c);
+        }
+        tx_thread_sleep(500u);
+    }
+}
+
+/* Flash 测试任务：上电自动执行一次（破坏性：擦除 sector0/1，仅空片/测试区可跑） */
+static void AppTaskFlash(ULONG thread_input)
+{
+    (void)thread_input;
+
+    tx_thread_sleep(20u);   /* 等 +3V3_UNI 电源稳定 */
+
+    printf("[FLASH_TASK] FLASH_TEST_%s!!!\r\n",
+           (FLASH_Test() != 0u) ? "PASS" : "FAIL");
+    tx_thread_sleep(TX_WAIT_FOREVER);
+}
 
 
 

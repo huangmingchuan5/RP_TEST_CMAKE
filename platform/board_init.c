@@ -1,10 +1,7 @@
 /*
  * board_init.c —— STM32L431VCTx GCC 平台适配层
 */
-#include "board_init.h"
-#include "tx_api.h"
-#include "tx_initialize.h"
-#include "tx_thread.h"
+
 #include "includes.h"
 static void DWT_Init(void)
 {

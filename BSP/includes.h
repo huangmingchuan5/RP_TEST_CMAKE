@@ -16,6 +16,11 @@
 #include "bsp_ee.h"
 #include "board_init.h"
 #include "bsp_rtc.h"
+#include "bsp_flash.h"
+#include "bsp_sdio_sd.h"
 #include <stdint.h>
 
+#include "tx_api.h"
+#include "tx_initialize.h"
+#include "tx_thread.h"
 #endif
