@@ -1,5 +1,17 @@
 # RP_TEST_CMAKE 更新进度
 
+## 2026-12-30
+- `BSP/bsp_power.c`：改为分路延时上电（先 RTC/WIFI、再 UNI），避免多路同时上电浪涌拉垮 3V3 触发 BOR；`platform/board_init.c` 调整 `HAL_Init()` 与 `POWER_Init()` 顺序。
+- `BSP/bsp_imu.c/.h`：补齐 LSM6DSV32X 寄存器宏定义，精简 `IMU_Test()`（WHO_AM_I 诊断 + 单次读数据）。
+- `BSP/bsp_sdio_sd.c`：`fx_stm32_sd_driver` 增加带超时的 `fx_sd_wait_ready()`，`FX_DRIVER_INIT` 兜底初始化 SDMMC；新增 `BSP/bsp_sd_app.c`（FileX 根目录/文件读写应用）；`rtos_config/fx_user.h` 设 `FX_MAX_SECTOR_CACHE 4` 省约 8KB RAM。
+- `APP/main.c`：提前调用 `POWER_Init()`，增加初始化失败打印，调整任务优先级与 20ms 外设上电稳定延时，预留 `AppTaskSD`。
+- 构建验证：独立目录干净编译通过，FLASH 56472 B / RAM 21568 B。
+
+## 2026-12-29
+- `BSP/bsp_imu.c`：移除 `IMU_GPIO_Init()` 中 PB2 断电再上电动作（消除 UNI 轨浪涌导致的整机复位），`IMU_ReadReg/IMU_WriteReg` 恢复单次 `HAL_SPI_TransmitReceive` 连续帧，新增 SPI Mode 3 / Mode 0 自动探测与诊断打印，`IMU_Test()` 简化为最小流程。
+- `BSP/bsp_flash.c/.h`：`FLASH_Test()` 简化为 Init + JEDEC ID 校验 + 擦除 sector0 + 16B 写读比对，清理冗余测试缓冲区与跨页用例。
+- BSP 各驱动统一补充 `@author` 注释头；新增 `BSP/bsp_sd_app.h` 并纳入 `BSP/includes.h`。
+
 ## 2026-12-28
 - 新增 `BSP/bsp_flash.c/.h`：W25Q256JVEIQ（32MB NOR Flash）驱动，QUADSPI_BK1 单线模式（PE10–PE15，10MHz，直接操作寄存器），含 JEDEC ID、读/页编程/扇区擦除与 `FLASH_Test()`（破坏性，擦除 sector0/1）。
 - 新增 `BSP/bsp_sdio_sd.c/.h`：SD 卡底层驱动（SDMMC1 4 线，PC8–PC12 / PD2，PC7 卡检测），含阻塞/DMA 读写、擦除与 FileX `fx_stm32_sd_driver` 适配。
