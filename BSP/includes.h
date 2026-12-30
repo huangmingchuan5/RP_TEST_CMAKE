@@ -18,6 +18,7 @@
 #include "bsp_rtc.h"
 #include "bsp_flash.h"
 #include "bsp_sdio_sd.h"
+#include "bsp_sd_app.h"
 #include <stdint.h>
 
 #include "tx_api.h"

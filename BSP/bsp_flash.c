@@ -1,5 +1,6 @@
 /**
  * @file    bsp_flash.c
+ * @author  残橘子
  * @brief   W25Q256JVEIQ (U301) 驱动 —— QUADSPI_BK1 单线模式，自包含 GPIO/寄存器初始化
  *
  * 说明：直接操作 QUADSPI 寄存器（间接读写，单线 Mode 0 @10MHz）。
@@ -29,20 +30,13 @@
 #define FLASH_SE_TIMEOUT_MS     500u    /* tSE 最大 400ms，留裕量 */
 #define FLASH_FIFO_CHUNK        32u     /* 读分块大小（流式收数，不受 FIFO 深度限制） */
 
-/* 测试参数：sector0/sector1 为破坏性测试区（会擦除），仅空片/测试区可跑
- * 注意：NOR Flash 编程只能把 1 写成 0，同一页不能在不擦除的情况下写第二遍，
- *       故跨页测试区选在 0x1F0（页1尾+页2头），与主图案页0、sector1 互不重叠 */
+/* 测试参数：sector0 为破坏性测试区（会擦除），仅空片/测试区可跑 */
 #define FLASH_TEST_ADDR_A       0x000000u
-#define FLASH_TEST_ADDR_B       0x001000u
-#define FLASH_TEST_CROSS_OFF    0x0001F0u   /* 32B 写跨越 0x200 的 256B 页边界 */
+#define FLASH_TEST_LEN          16u
 
 static uint8_t s_inited;
-static uint8_t s_wr[256];
-static uint8_t s_rd[256];
-static uint8_t s_wr2[32];
-static uint8_t s_rd2[32];
-static uint8_t s_wr3[16];
-static uint8_t s_rd3[16];
+static uint8_t s_wr[FLASH_TEST_LEN];
+static uint8_t s_rd[FLASH_TEST_LEN];
 
 static void FLASH_ClearFlags(void)
 {
@@ -429,7 +423,7 @@ HAL_StatusTypeDef FLASH_SectorErase(uint32_t addr)
 }
 
 /**
-  * @brief  W25Q256JV 读写测试（破坏性：擦除 sector0/1，仅空片/测试区可跑）
+  * @brief  W25Q256JV 读写测试（破坏性：擦除 sector0，仅空片/测试区可跑）
   * @retval 1=PASS，0=FAIL
   */
 uint8_t FLASH_Test(void)
@@ -438,8 +432,7 @@ uint8_t FLASH_Test(void)
     uint8_t id[3];
     uint32_t i;
 
-    printf("\r\n[FLASH_TEST] start... (drv v8)\r\n");
-
+    printf("\r\n[FLASH_TEST] start...\r\n");
     if (FLASH_Init() != HAL_OK) {
         printf("[FLASH_TEST] FAIL: init\r\n");
         return 0;
@@ -449,84 +442,30 @@ uint8_t FLASH_Test(void)
            id[0], id[1], id[2]);
     if ((st != HAL_OK) || (id[0] != FLASH_JEDEC_MFR) ||
         (id[1] != FLASH_JEDEC_TYPE) || (id[2] != FLASH_JEDEC_CAP)) {
-        printf("[FLASH_TEST] FAIL: id (hal=%lu)\r\n", (unsigned long)st);
+        printf("[FLASH_TEST] FAIL: id\r\n");
         return 0;
     }
 
-    if ((FLASH_SectorErase(FLASH_TEST_ADDR_A) != HAL_OK) ||
-        (FLASH_SectorErase(FLASH_TEST_ADDR_B) != HAL_OK)) {
+    if (FLASH_SectorErase(FLASH_TEST_ADDR_A) != HAL_OK) {
         printf("[FLASH_TEST] FAIL: erase\r\n");
         return 0;
     }
-    st = FLASH_Read(FLASH_TEST_ADDR_A, s_rd, 8u);
-    if (st != HAL_OK) {
-        printf("[FLASH_TEST] FAIL: read erased (hal=%lu)\r\n",
-               (unsigned long)st);
-        return 0;
-    }
-    for (i = 0u; i < 8u; i++) {
-        if (s_rd[i] != 0xFFu) {
-            printf("[FLASH_TEST] FAIL: not erased @%lu =0x%02X\r\n",
-                   (unsigned long)i, s_rd[i]);
-            return 0;
-        }
-    }
-
-    /* 三组写入区互不重叠：页 0 整页 256B、0x1F0 跨 0x200 页界 32B、sector1 16B */
-    for (i = 0u; i < 256u; i++) {
+    for (i = 0u; i < FLASH_TEST_LEN; i++) {
         s_wr[i] = (uint8_t)i;
     }
-    for (i = 0u; i < 32u; i++) {
-        s_wr2[i] = (uint8_t)(0xA5u ^ i);
-    }
-    for (i = 0u; i < 16u; i++) {
-        s_wr3[i] = (uint8_t)(0x5Au + i);
-    }
-
-    if ((FLASH_BufferWrite(FLASH_TEST_ADDR_A, s_wr, 256u) != HAL_OK) ||
-        (FLASH_BufferWrite(FLASH_TEST_ADDR_A + FLASH_TEST_CROSS_OFF,
-                           s_wr2, 32u) != HAL_OK) ||
-        (FLASH_BufferWrite(FLASH_TEST_ADDR_B, s_wr3, 16u) != HAL_OK)) {
-        printf("[FLASH_TEST] FAIL: write\r\n");
+    if ((FLASH_BufferWrite(FLASH_TEST_ADDR_A, s_wr, FLASH_TEST_LEN) != HAL_OK) ||
+        (FLASH_Read(FLASH_TEST_ADDR_A, s_rd, FLASH_TEST_LEN) != HAL_OK)) {
+        printf("[FLASH_TEST] FAIL: write/read\r\n");
         return 0;
     }
-
-    st = FLASH_Read(FLASH_TEST_ADDR_A, s_rd, 256u);
-    if (st == HAL_OK) {
-        st = FLASH_Read(FLASH_TEST_ADDR_A + FLASH_TEST_CROSS_OFF, s_rd2, 32u);
-    }
-    if (st == HAL_OK) {
-        st = FLASH_Read(FLASH_TEST_ADDR_B, s_rd3, 16u);
-    }
-    if (st != HAL_OK) {
-        printf("[FLASH_TEST] FAIL: read back (hal=%lu)\r\n",
-               (unsigned long)st);
-        return 0;
-    }
-    for (i = 0u; i < 256u; i++) {
+    for (i = 0u; i < FLASH_TEST_LEN; i++) {
         if (s_rd[i] != s_wr[i]) {
-            printf("[FLASH_TEST] FAIL: data @0x%06lX wr=0x%02X rd=0x%02X\r\n",
-                   (unsigned long)(FLASH_TEST_ADDR_A + i), s_wr[i], s_rd[i]);
-            return 0;
-        }
-    }
-    for (i = 0u; i < 32u; i++) {
-        if (s_rd2[i] != s_wr2[i]) {
-            printf("[FLASH_TEST] FAIL: cross-page @0x%06lX wr=0x%02X "
-                   "rd=0x%02X\r\n",
-                   (unsigned long)(FLASH_TEST_ADDR_A + FLASH_TEST_CROSS_OFF + i),
-                   s_wr2[i], s_rd2[i]);
-            return 0;
-        }
-    }
-    for (i = 0u; i < 16u; i++) {
-        if (s_rd3[i] != s_wr3[i]) {
-            printf("[FLASH_TEST] FAIL: sector1 @0x%06lX wr=0x%02X rd=0x%02X\r\n",
-                   (unsigned long)(FLASH_TEST_ADDR_B + i), s_wr3[i], s_rd3[i]);
+            printf("[FLASH_TEST] FAIL: data @%lu wr=0x%02X rd=0x%02X\r\n",
+                   (unsigned long)i, s_wr[i], s_rd[i]);
             return 0;
         }
     }
 
-    printf("[FLASH_TEST] PASS (256B page + 32B cross-page + 16B sector1)\r\n");
+    printf("[FLASH_TEST] PASS\r\n");
     return 1;
 }

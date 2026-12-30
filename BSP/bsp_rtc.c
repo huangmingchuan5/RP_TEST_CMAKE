@@ -1,6 +1,7 @@
 /**
  * @file    bsp_rtc.c
  * @brief   DS3231MZ 外部实时时钟驱动（STM32L431VCTx / I2C2 / PE9 EXTI）
+ * @author  残橘子
  * @note    硬件连接：
  *            PB10 -> I2C2_SCL (AF4，外部 4.7K 上拉)
  *            PB11 -> I2C2_SDA (AF4，外部 4.7K 上拉)

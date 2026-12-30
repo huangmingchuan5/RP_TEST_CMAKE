@@ -1,3 +1,9 @@
+/**
+ * @file    bsp_ee.c
+ * @brief   
+ * @author  残橘子
+ */
+
 #include "includes.h"
 I2C_HandleTypeDef I2C_Handle;
 

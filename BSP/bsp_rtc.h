@@ -1,7 +1,7 @@
 /**
  * @file    bsp_rtc.h
  * @brief   DS3231MZ 外部实时时钟驱动接口（STM32L431VCTx / I2C2 / PE9 EXTI）
- *
+ * @author  残橘子
  * @par Public API
  *      - RTC_CLK_Config        初始化 I2C2 与 DS3231MZ 控制寄存器
  *      - RTC_IsTimeLost        查询 OSF，判断掉电后时间是否已丢失

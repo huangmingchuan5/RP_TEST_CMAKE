@@ -1,3 +1,8 @@
+/**
+ * @file    bsp_ee.h
+ * @brief   
+ * @author  残橘子
+ */
 #ifndef __BSP_EE_H
 #define __BSP_EE_H
 #include "stm32l4xx_hal.h"

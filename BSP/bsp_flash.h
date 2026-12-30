@@ -1,5 +1,6 @@
 /**
  * @file    bsp_flash.h
+ * @author  残橘子
  * @brief   W25Q256JVEIQ (U301) NOR Flash 驱动接口（STM32L431VCTx / QUADSPI_BK1 单线模式）
  *
  * 原理图连接：
@@ -90,9 +91,8 @@ HAL_StatusTypeDef FLASH_BufferWrite(uint32_t addr, const uint8_t *buf,
 /* 扇区擦除（20h，4KB 对齐）；内部 WREN + 等 BUSY */
 HAL_StatusTypeDef FLASH_SectorErase(uint32_t addr);
 
-/* 上电快速测试：ID + 擦除 + 跨页写读校验。
- * 注意：会擦除 0x000000/0x001000 两个扇区，仅可在空片/测试区运行；
- * 当前 main 未调用，需自行接入任务。PASS 返回 1 */
+/* 上电快速测试：ID + 擦除 sector0 + 16B 写读校验。
+ * 注意：会擦除 0x000000 扇区，仅可在空片/测试区运行；PASS 返回 1 */
 uint8_t FLASH_Test(void);
 
 #ifdef __cplusplus

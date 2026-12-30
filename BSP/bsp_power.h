@@ -1,3 +1,9 @@
+/**
+ * @file    bsp_power.h
+ * @brief   
+ * @author  残橘子
+ */
+
 #ifndef __POWER_H
 #define __POWER_H
 
