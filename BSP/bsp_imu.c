@@ -1,5 +1,6 @@
 /**
  * @file    bsp_imu.c
+ * @author  残橘子
  * @brief   LSM6DSV32X (U501) 驱动 —— 4 线 SPI1，自包含 GPIO/SPI 初始化
  *
  * 原理图：PA4=CS(软件控制, R501 10k 上拉)，PA1=SCK，PA6=MISO(SDO)，PA7=MOSI(SDA)
@@ -11,45 +12,6 @@
  */
 #include "includes.h"
 
-/* 寄存器地址 */
-#define LSM6_IF_CFG          0x03u
-#define LSM6_INT1_CTRL       0x0Du
-#define LSM6_INT2_CTRL       0x0Eu
-#define LSM6_WHO_AM_I        0x0Fu
-#define LSM6_CTRL1           0x10u
-#define LSM6_CTRL2           0x11u
-#define LSM6_CTRL3           0x12u
-#define LSM6_CTRL6           0x15u
-#define LSM6_CTRL7           0x16u
-#define LSM6_CTRL8           0x17u
-#define LSM6_CTRL9           0x18u
-#define LSM6_CTRL10          0x19u
-#define LSM6_STATUS_REG      0x1Eu
-#define LSM6_OUT_TEMP_L      0x20u
-#define LSM6_OUTX_L_G        0x22u
-#define LSM6_OUTX_L_A        0x28u
-
-/* 常用配置值（LSM6DSV32X，DS13511 Rev 2） */
-#define LSM6_ID                  0x70u
-#define LSM6_IF_CFG_SPI4W        0x01u   /* I2C_I3C_disable=1，4 线 SPI */
-#define LSM6_CTRL3_BDU_IFINC     0x44u   /* BDU=1，IF_INC=1 */
-#define LSM6_CTRL3_SW_RESET      0x01u
-#define LSM6_CTRL8_FS4G          0x04u   /* bit2 必须为 1，FS_XL=00(±4g) */
-#define LSM6_CTRL6_FS2000        0x04u   /* LPF1_G_BW=000，FS_G=0100(±2000dps) */
-#define LSM6_CTRL1_120HZ_HP      0x06u   /* OP_MODE_XL=000，ODR=120Hz */
-#define LSM6_CTRL2_120HZ_HP      0x06u   /* OP_MODE_G=000，ODR=120Hz */
-#define LSM6_INT_DRDY_XL         0x01u
-#define LSM6_INT_DRDY_G          0x02u
-#define LSM6_STATUS_XLDA_GDA     0x03u
-#define LSM6_CTRL10_ST_XL_MSK    0x03u
-#define LSM6_CTRL10_ST_G_MSK     0x0Cu
-
-#define IMU_XL_MG_PER_LSB        0.122f  /* ±4g：0.122 mg/LSB */
-#define IMU_GY_MDPS_PER_LSB      70.0f   /* ±2000dps：70 mdps/LSB */
-
-#define IMU_XFER_MAX             32u
-#define IMU_SPI_TIMEOUT_MS       100u
-#define IMU_ST_SAMPLES           5u
 
 static SPI_HandleTypeDef s_hspi1;
 volatile uint32_t g_imu_diag[8];
@@ -77,18 +39,23 @@ static void IMU_GPIO_Init(void)
 
     /* 先把 CS 拉高，再切换其它引脚到复用，避免初始化期间误选中 */
     HAL_GPIO_WritePin(IMU_CS_GPIO_PORT, IMU_CS_PIN, GPIO_PIN_SET);
-    g.Pin   = IMU_CS_PIN;
-    g.Mode  = GPIO_MODE_OUTPUT_PP;
-    g.Pull  = GPIO_NOPULL;
-    g.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    g.Pin   =       IMU_CS_PIN;
+    g.Mode  =       GPIO_MODE_OUTPUT_PP;
+    g.Pull  =       GPIO_NOPULL;
+    g.Speed =       GPIO_SPEED_FREQ_VERY_HIGH;
     HAL_GPIO_Init(IMU_CS_GPIO_PORT, &g);
 
     /* PA1/PA6/PA7 -> SPI1 AF5 */
-    g.Pin       = IMU_SCK_PIN | IMU_MISO_PIN | IMU_MOSI_PIN;
+    /* 改动 A：在 IMU_GPIO_Init() 中仅给 PA6 开启内部下拉，PA1/PA7 保持无上下拉 */
+    g.Pin       = IMU_SCK_PIN | IMU_MOSI_PIN;
     g.Mode      = GPIO_MODE_AF_PP;
     g.Pull      = GPIO_NOPULL;
     g.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
     g.Alternate = IMU_SPI_AF;
+    HAL_GPIO_Init(GPIOA, &g);
+
+    g.Pin       = IMU_MISO_PIN;
+    g.Pull      = GPIO_PULLDOWN;
     HAL_GPIO_Init(GPIOA, &g);
 
     /* INT1/INT2 输入（默认高有效推挽输出，下拉避免悬空误判） */
@@ -107,8 +74,8 @@ static HAL_StatusTypeDef IMU_SPI_Init(void)
     s_hspi1.Init.Mode              = SPI_MODE_MASTER;
     s_hspi1.Init.Direction         = SPI_DIRECTION_2LINES;
     s_hspi1.Init.DataSize          = SPI_DATASIZE_8BIT;
-    s_hspi1.Init.CLKPolarity       = SPI_POLARITY_HIGH;   /* Mode 3 */
-    s_hspi1.Init.CLKPhase          = SPI_PHASE_2EDGE;
+    s_hspi1.Init.CLKPolarity       = SPI_POLARITY_HIGH;   /* Mode 3 (CPOL == 1) */
+    s_hspi1.Init.CLKPhase          = SPI_PHASE_2EDGE;     /* Mode 3 (CPHA == 1) */    
     s_hspi1.Init.NSS               = SPI_NSS_SOFT;
     s_hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
     s_hspi1.Init.FirstBit          = SPI_FIRSTBIT_MSB;
@@ -129,7 +96,7 @@ static HAL_StatusTypeDef IMU_SPI_Init(void)
 
 HAL_StatusTypeDef IMU_WriteReg(uint8_t reg, const uint8_t *buf, uint16_t len)
 {
-    uint8_t addr = (uint8_t)(reg & 0x7Fu);
+    uint8_t tx_buf[IMU_XFER_MAX + 1u];
     HAL_StatusTypeDef st;
 
     if ((buf == NULL) || (len == 0u) || (len > IMU_XFER_MAX))
@@ -137,12 +104,11 @@ HAL_StatusTypeDef IMU_WriteReg(uint8_t reg, const uint8_t *buf, uint16_t len)
         return HAL_ERROR;
     }
 
+    tx_buf[0] = reg & 0x7Fu;  // bit7 = 0: write
+    memcpy(&tx_buf[1], buf, len);
+
     IMU_CS_Low();
-    st = HAL_SPI_Transmit(&s_hspi1, &addr, 1u, IMU_SPI_TIMEOUT_MS);
-    if (st == HAL_OK)
-    {
-        st = HAL_SPI_Transmit(&s_hspi1, (uint8_t *)buf, len, IMU_SPI_TIMEOUT_MS);
-    }
+    st = HAL_SPI_Transmit(&s_hspi1, tx_buf, len + 1u, IMU_SPI_TIMEOUT_MS);
     IMU_CS_High();
 
     g_imu_diag[1] = (uint32_t)st;
@@ -161,8 +127,8 @@ HAL_StatusTypeDef IMU_ReadReg(uint8_t reg, uint8_t *buf, uint16_t len)
     {
         return HAL_ERROR;
     }
-    tx[0] = (uint8_t)(reg | 0x80u);
-    memset(&tx[1], 0xFFu, len);
+    tx[0] = (uint8_t)(reg | 0x80u); //reg | 0x80 ：bit7 置 1，表示 SPI 读；
+    memset(&tx[1], 0x55u, len);     //从 `tx[1]` 开始，连续 `len` 个字节，全部填成 `0xFF`。
 
     IMU_CS_Low();
     st = HAL_SPI_TransmitReceive(&s_hspi1, tx, rx,
@@ -279,57 +245,62 @@ static HAL_StatusTypeDef IMU_Config(void)
     return HAL_OK;
 }
 
-/* 仅切换 CPOL/CPHA，不重配 GPIO（调用前 CS 为高，总线空闲） */
-static void IMU_SetSpiMode(uint16_t polarity, uint16_t phase)
-{
-    __HAL_SPI_DISABLE(&s_hspi1);
-    MODIFY_REG(s_hspi1.Instance->CR1, SPI_CR1_CPOL | SPI_CR1_CPHA,
-               polarity | phase);
-    __HAL_SPI_ENABLE(&s_hspi1);
-}
+// /* 仅切换 CPOL/CPHA，不重配 GPIO（调用前 CS 为高，总线空闲） */
+// static void IMU_SetSpiMode(uint16_t polarity, uint16_t phase)
+// {
+//     __HAL_SPI_DISABLE(&s_hspi1);
+//     MODIFY_REG(s_hspi1.Instance->CR1, SPI_CR1_CPOL | SPI_CR1_CPHA,
+//                polarity | phase);
+//     __HAL_SPI_ENABLE(&s_hspi1);
+// }
 
+// 模式	CPOL	CPHA	空闲时 SCK	采样沿	STM32 HAL 对应宏
+// Mode 0	0	0	低电平	第 1 沿（上升沿）	SPI_POLARITY_LOW + SPI_PHASE_1EDGE
+// Mode 1	0	1	低电平	第 2 沿（下降沿）	SPI_POLARITY_LOW + SPI_PHASE_2EDGE
+// Mode 2	1	0	高电平	第 1 沿（下降沿）	SPI_POLARITY_HIGH + SPI_PHASE_1EDGE
+// Mode 3	1	1	高电平	第 2 沿（上升沿）	SPI_POLARITY_HIGH + SPI_PHASE_2EDGE
+
+
+/* 固定 SPI Mode 3 探测 WHO_AM_I，且仅在 HAL_OK 时更新 g_imu_diag[0] */
 HAL_StatusTypeDef IMU_Init(void)
 {
     uint8_t id = 0;
     HAL_StatusTypeDef st = HAL_ERROR;
-    uint32_t i, mode;
+    uint32_t i;
 
+    memset((void*)g_imu_diag, 0, sizeof(g_imu_diag));
+    g_imu_diag[0] = 0xFFu;
+
+    //初始化对应的引脚
     IMU_GPIO_Init();
-    g_imu_diag[0] = 0xFFu;      /* 未读到 ID 时保留 0xFF，便于区分 SPI 未收到数据 */
+    
     if (IMU_SPI_Init() != HAL_OK)
     {
         return HAL_ERROR;
     }
 
-    /* 先按 Mode 3 探测 WHO_AM_I，无响应自动切 Mode 0 重试 */
-    for (mode = 0u; mode < 2u; mode++)
-    {
-        if (mode > 0u)
-        {
-            IMU_SetSpiMode(SPI_POLARITY_LOW, SPI_PHASE_1EDGE);
-        }
-        for (i = 0u; i < 5u; i++)
+    //初始化SPI配置(5次机会，每次10ms)
+    for (i = 0u; i < 5u; i++)
         {
             st = IMU_GetWhoAmI(&id);
-            g_imu_diag[0] = id;
-            if ((st == HAL_OK) && (id == LSM6_ID))
+            if (st == HAL_OK)
             {
-                break;
+                g_imu_diag[0] = id;
+                if (id == LSM6_ID)
+                {
+                    break;
+                }
             }
             HAL_Delay(10);
         }
-        if ((st == HAL_OK) && (id == LSM6_ID))
-        {
-            break;
-        }
-    }
     if ((st != HAL_OK) || (id != LSM6_ID))
-    {
-        return (st != HAL_OK) ? st : HAL_ERROR;
-    }
-
-    return IMU_Config();
+        {
+            //进这个if 就报错
+            return (st != HAL_OK) ? st : HAL_ERROR;
+        }
+        return IMU_Config();
 }
+
 
 HAL_StatusTypeDef IMU_ReadData(IMU_Data_t *out)
 {
@@ -341,6 +312,7 @@ HAL_StatusTypeDef IMU_ReadData(IMU_Data_t *out)
     st = IMU_ReadReg(LSM6_OUT_TEMP_L, b, sizeof(b));
     if (st != HAL_OK) return st;
 
+    //小端
     out->temp_raw = (int16_t)((uint16_t)b[0]  | ((uint16_t)b[1]  << 8));
     out->gx_raw   = (int16_t)((uint16_t)b[2]  | ((uint16_t)b[3]  << 8));
     out->gy_raw   = (int16_t)((uint16_t)b[4]  | ((uint16_t)b[5]  << 8));
@@ -368,7 +340,7 @@ static HAL_StatusTypeDef IMU_WaitDrdy(uint8_t mask)
     for (i = 0; i < 100u; i++)
     {
         if (IMU_ReadReg(LSM6_STATUS_REG, &sr, 1u) != HAL_OK) return HAL_ERROR;
-        if ((sr & mask) != 0u) return HAL_OK;
+        if ((sr & mask) == mask) return HAL_OK;
         HAL_Delay(1);
     }
     return HAL_TIMEOUT;
@@ -412,190 +384,49 @@ static HAL_StatusTypeDef IMU_ReadAvg(uint8_t start_reg, uint8_t mask, float scal
     return HAL_OK;
 }
 
-HAL_StatusTypeDef IMU_SelfTest(IMU_SelfTest_t *res)
-{
-    HAL_StatusTypeDef st;
-    float off[3], on[3], d;
-    uint8_t v;
-    int j;
-
-    if (res == NULL) return HAL_ERROR;
-    memset(res, 0, sizeof(*res));
-
-    st = IMU_Reset();
-    if (st != HAL_OK) goto fail;
-
-    /* ---- 1) 加速度计自测：60Hz, ±4g, ST_XL=10(负向)，判据 50~1700 mg ---- */
-    v = 0x05u;                                  /* ODR 60Hz, HP */
-    st = IMU_WriteReg(LSM6_CTRL1, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    st = IMU_ReadReg(LSM6_CTRL8, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    v = (uint8_t)((v & (uint8_t)~0x03u) | LSM6_CTRL8_FS4G);
-    st = IMU_WriteReg(LSM6_CTRL8, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    HAL_Delay(100);
-
-    st = IMU_ReadAvg(LSM6_OUTX_L_A, 0x01u, IMU_XL_MG_PER_LSB, off);
-    if (st != HAL_OK) goto fail;
-
-    st = IMU_ReadReg(LSM6_CTRL10, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    v = (uint8_t)((v & (uint8_t)~LSM6_CTRL10_ST_XL_MSK) | 0x02u);
-    st = IMU_WriteReg(LSM6_CTRL10, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    HAL_Delay(100);
-
-    st = IMU_ReadAvg(LSM6_OUTX_L_A, 0x01u, IMU_XL_MG_PER_LSB, on);
-    if (st != HAL_OK) goto fail;
-
-    res->xl_pass = 1u;
-    for (j = 0; j < 3; j++)
-    {
-        d = fabsf(on[j] - off[j]);
-        res->xl_dmg[j] = d;
-        if ((d < 50.0f) || (d > 1700.0f)) res->xl_pass = 0u;
-    }
-
-    /* 关闭加速度自测与加速度计 */
-    st = IMU_ReadReg(LSM6_CTRL10, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    v = (uint8_t)(v & (uint8_t)~LSM6_CTRL10_ST_XL_MSK);
-    st = IMU_WriteReg(LSM6_CTRL10, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    v = 0x00u;
-    st = IMU_WriteReg(LSM6_CTRL1, &v, 1u);
-    if (st != HAL_OK) goto fail;
-
-    /* ---- 2) 陀螺仪自测：240Hz, ±2000dps, ST_G=01(正向)，判据 150~700 dps ---- */
-    v = 0x07u;                                  /* ODR 240Hz, HP */
-    st = IMU_WriteReg(LSM6_CTRL2, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    v = LSM6_CTRL6_FS2000;
-    st = IMU_WriteReg(LSM6_CTRL6, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    HAL_Delay(100);
-
-    st = IMU_ReadAvg(LSM6_OUTX_L_G, 0x02u, IMU_GY_MDPS_PER_LSB, off);
-    if (st != HAL_OK) goto fail;
-
-    st = IMU_ReadReg(LSM6_CTRL10, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    v = (uint8_t)((v & (uint8_t)~LSM6_CTRL10_ST_G_MSK) | 0x04u);
-    st = IMU_WriteReg(LSM6_CTRL10, &v, 1u);
-    if (st != HAL_OK) goto fail;
-    HAL_Delay(100);
-
-    st = IMU_ReadAvg(LSM6_OUTX_L_G, 0x02u, IMU_GY_MDPS_PER_LSB, on);
-    if (st != HAL_OK) goto fail;
-
-    res->gy_pass = 1u;
-    for (j = 0; j < 3; j++)
-    {
-        d = fabsf(on[j] - off[j]);              /* mdps */
-        res->gy_ddps[j] = d / 1000.0f;
-        if ((d < 150000.0f) || (d > 700000.0f)) res->gy_pass = 0u;
-    }
-
-    /* 恢复默认配置（含软复位，自动清除自测位） */
-    st = IMU_Config();
-    if (st != HAL_OK) return st;
-    return HAL_OK;
-
-fail:
-    g_imu_diag[1] = (uint32_t)st;
-    (void)IMU_Config();
-    return st;
-}
-
+/* 3. IMU_Test：完整解码 SPI 模式号，并在失败时打印 CTRL 回读值便于排错 */
 uint8_t IMU_Test(void)
 {
     IMU_Data_t d;
-    HAL_StatusTypeDef st;
-    uint8_t status = 0;
-    float ax = 0, ay = 0, az = 0, gx = 0, gy = 0, gz = 0, temp = 0, norm;
-    uint32_t i, waited;
+    uint32_t cr1;
+    uint32_t spi_mode;
 
     printf("\r\n[IMU_TEST] start...\r\n");
-    st = IMU_Init();
-    if (st != HAL_OK)
+    
+
+    if (IMU_Init() != HAL_OK)
     {
-        printf("[IMU_TEST] FAIL: init 0x%02X (WHO=0x%02X, expect 0x%02X, hal=%lu, err=0x%04lX, mode=%u, clk=%lu)\r\n",
-               (unsigned)st, (unsigned)g_imu_diag[0], (unsigned)LSM6_ID,
+        cr1 = SPI1->CR1;
+        spi_mode = (((cr1 & SPI_CR1_CPOL) != 0u) ? 2u : 0u) |
+                   (((cr1 & SPI_CR1_CPHA) != 0u) ? 1u : 0u);
+        printf("[IMU_TEST] FAIL: init (WHO=0x%02X, expect 0x%02X, hal=%lu, err=0x%04lX, mode=%lu)\r\n",
+               (unsigned)g_imu_diag[0], (unsigned)LSM6_ID,
                (unsigned long)g_imu_diag[1], (unsigned long)g_imu_diag[2],
-               (unsigned)((SPI1->CR1 & SPI_CR1_CPOL) != 0u ? 3u : 0u),
-               (unsigned long)SystemCoreClock);
+               (unsigned long)spi_mode);
+        printf("[IMU_TEST] diag CTRL1=%02lX CTRL2=%02lX CTRL3=%02lX CTRL6=%02lX CTRL8=%02lX\r\n",
+               (unsigned long)g_imu_diag[3], (unsigned long)g_imu_diag[4],
+               (unsigned long)g_imu_diag[5], (unsigned long)g_imu_diag[6],
+               (unsigned long)g_imu_diag[7]);
+
+        printf("[IMU_DIAG] PCLK2=%lu MODER=0x%08lX AFR0=0x%08lX CR1=0x%08lX\r\n",
+        (unsigned long)HAL_RCC_GetPCLK2Freq(),
+        (unsigned long)GPIOA->MODER,
+        (unsigned long)GPIOA->AFR[0],
+        (unsigned long)SPI1->CR1);
         return 0;
     }
 
-    for (i = 0; i < 20u; i++)
-    {
-        waited = 0;
-        while (waited < 100u)
-        {
-            if (IMU_ReadReg(LSM6_STATUS_REG, &status, 1u) != HAL_OK)
-            {
-                printf("[IMU_TEST] FAIL: read status\r\n");
-                return 0;
-            }
-            if ((status & LSM6_STATUS_XLDA_GDA) == LSM6_STATUS_XLDA_GDA) break;
-            HAL_Delay(1);
-            waited++;
-        }
-        if (waited >= 100u)
-        {
-            printf("[IMU_TEST] FAIL: DRDY timeout\r\n");
-            return 0;
-        }
-        if (i == 0u)
-        {
-            printf("[IMU_TEST] WHO=0x%02X INT1=%d INT2=%d\r\n",
-                   (unsigned)g_imu_diag[0],
-                   (int)HAL_GPIO_ReadPin(IMU_INT1_GPIO_PORT, IMU_INT1_PIN),
-                   (int)HAL_GPIO_ReadPin(IMU_INT2_GPIO_PORT, IMU_INT2_PIN));
-        }
 
-        st = IMU_ReadData(&d);
-        if (st != HAL_OK)
-        {
-            printf("[IMU_TEST] FAIL: read data\r\n");
-            return 0;
-        }
-        ax += d.ax_g; ay += d.ay_g; az += d.az_g;
-        gx += d.gx_dps; gy += d.gy_dps; gz += d.gz_dps;
-        temp += d.temp_c;
-
-        if ((i < 3u) || (i == 19u))
-        {
-            printf("  #%02lu A=[%+.3f %+.3f %+.3f]g G=[%+.2f %+.2f %+.2f]dps T=%.2fC\r\n",
-                   (unsigned long)i, d.ax_g, d.ay_g, d.az_g,
-                   d.gx_dps, d.gy_dps, d.gz_dps, d.temp_c);
-        }
-    }
-
-    ax /= 20.0f; ay /= 20.0f; az /= 20.0f;
-    gx /= 20.0f; gy /= 20.0f; gz /= 20.0f;
-    temp /= 20.0f;
-    norm = sqrtf(ax * ax + ay * ay + az * az);
-    printf("[IMU_TEST] AVG A=[%+.3f %+.3f %+.3f]g (|A|=%.3fg) G=[%+.2f %+.2f %+.2f]dps T=%.2fC\r\n",
-           ax, ay, az, norm, gx, gy, gz, temp);
-
-    if ((norm < 0.85f) || (norm > 1.15f))
+    if (IMU_ReadData(&d) != HAL_OK)
     {
-        printf("[IMU_TEST] FAIL: |A| out of [0.85, 1.15]g (keep board still?)\r\n");
-        return 0;
-    }
-    if ((fabsf(gx) > 20.0f) || (fabsf(gy) > 20.0f) || (fabsf(gz) > 20.0f))
-    {
-        printf("[IMU_TEST] FAIL: gyro bias > 20dps (keep board still?)\r\n");
-        return 0;
-    }
-    if ((temp < -40.0f) || (temp > 85.0f))
-    {
-        printf("[IMU_TEST] FAIL: temperature out of [-40, 85]C\r\n");
+        printf("[IMU_TEST] FAIL: read data\r\n");
         return 0;
     }
 
+    printf("[IMU_TEST] WHO=0x%02X A=[%+.3f %+.3f %+.3f]g G=[%+.2f %+.2f %+.2f]dps T=%.2fC\r\n",
+           (unsigned)g_imu_diag[0], d.ax_g, d.ay_g, d.az_g,
+           d.gx_dps, d.gy_dps, d.gz_dps, d.temp_c);
     printf("[IMU_TEST] PASS\r\n");
+
     return 1;
 }

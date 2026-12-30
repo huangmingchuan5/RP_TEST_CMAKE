@@ -391,9 +391,25 @@ void SDMMC1_IRQHandler(void)
 */
 #define FX_SD_TIMEOUT_MS    1000u
 
+/* 等待 SD 卡回到可传输状态，带超时，避免卡异常时死等 */
+static UINT fx_sd_wait_ready(void)
+{
+    uint32_t start = HAL_GetTick();
+
+    while (BSP_SD_GetCardState() != SD_TRANSFER_OK)
+    {
+        if ((HAL_GetTick() - start) >= FX_SD_TIMEOUT_MS)
+        {
+            return FX_IO_ERROR;
+        }
+    }
+    return FX_SUCCESS;
+}
+
 VOID fx_stm32_sd_driver(FX_MEDIA *media_ptr)
 {
     UINT status = FX_SUCCESS;
+    static uint8_t sd_inited = 0U;
 
     switch (media_ptr->fx_media_driver_request)
     {
@@ -404,10 +420,7 @@ VOID fx_stm32_sd_driver(FX_MEDIA *media_ptr)
                                   (uint32_t)media_ptr->fx_media_driver_sectors,
                                   FX_SD_TIMEOUT_MS) == MSD_OK)
             {
-                while (BSP_SD_GetCardState() != SD_TRANSFER_OK)
-                {
-                }
-                status = FX_SUCCESS;
+                status = fx_sd_wait_ready();
             }
             else
             {
@@ -422,10 +435,7 @@ VOID fx_stm32_sd_driver(FX_MEDIA *media_ptr)
                                    (uint32_t)media_ptr->fx_media_driver_sectors,
                                    FX_SD_TIMEOUT_MS) == MSD_OK)
             {
-                while (BSP_SD_GetCardState() != SD_TRANSFER_OK)
-                {
-                }
-                status = FX_SUCCESS;
+                status = fx_sd_wait_ready();
             }
             else
             {
@@ -434,6 +444,25 @@ VOID fx_stm32_sd_driver(FX_MEDIA *media_ptr)
             break;
 
         case FX_DRIVER_INIT:
+            /* 若上层未先初始化 SDMMC，则在此兜底初始化一次 */
+            if (sd_inited == 0U)
+            {
+                if (BSP_SD_Init() == MSD_OK)
+                {
+                    sd_inited = 1U;
+                    status = FX_SUCCESS;
+                }
+                else
+                {
+                    status = FX_IO_ERROR;
+                }
+            }
+            else
+            {
+                status = FX_SUCCESS;
+            }
+            break;
+
         case FX_DRIVER_UNINIT:
         case FX_DRIVER_FLUSH:
         case FX_DRIVER_ABORT:

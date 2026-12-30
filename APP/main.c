@@ -19,6 +19,9 @@ static uint64_t  AppTaskIMUStk[2048u / 8u];
 static TX_THREAD AppTaskFlashTCB;
 static uint64_t  AppTaskFlashStk[2048u / 8u];
 
+// static TX_THREAD AppTaskSDTCB;
+// static uint64_t  AppTaskSDStk[4096u / 8u];
+
 
 static void AppTaskStart(ULONG thread_input);
 static void AppTaskKey(ULONG thread_input);
@@ -26,23 +29,27 @@ static void AppTaskEE(ULONG thread_input);
 static void AppTaskRTC(ULONG thread_input);
 static void AppTaskIMU(ULONG thread_input);
 static void AppTaskFlash(ULONG thread_input);
+// static void AppTaskSD(ULONG thread_input);
 
 extern volatile uint8_t  g_led_state;      /* 1=LED点亮, 0=LED熄灭 */   //外部声明不要赋予初值
 
 int main(void)
-{
+{   
+    POWER_Init();
     System_Init();          //此处初始化POWER电源
 
     if (SystemClock_Config() != HAL_OK)
     {
+        printf("CLock Init Fail");
         while (1) { }
     }
     if (USART1_Init() != HAL_OK)
     {
+        printf("USART Init Fail");
         while (1) { }
     }
 
-    printf("\r\n=== RP TEST IS LOADING....... ===\r\n");
+    printf("\r\n===  RP TEST IS LOADING....... ===\r\n");
     tx_kernel_enter();   /* 正常情况下不会返回 */
     while (1) { }
 }
@@ -52,6 +59,9 @@ void tx_application_define(void *first_unused_memory)
 {
     UINT st;
     (void)first_unused_memory;
+   
+    //FileX 系统初始化，在创建第一个任务的时候调用
+    // fx_system_initialize();   /* FileX 系统初始化，必须在任何 FileX API 之前 */
 
     st = tx_thread_create(&AppTaskStartTCB, "AppTaskStart", AppTaskStart, 0,
                           &AppTaskStartStk[0], sizeof(AppTaskStartStk),
@@ -67,7 +77,7 @@ void tx_application_define(void *first_unused_memory)
 /* 启动任务：完成GPIO 初始化后拉起两个测试任务，并周期打印心跳 */
 static void AppTaskStart(ULONG thread_input)
 {
-    UINT st_key, st_ee, st_rtc,st_imu,st_flash;
+    UINT st_key, st_ee, st_rtc, st_imu, st_flash, st_sd;
     (void)thread_input;
 
     LED_GPIO_Config();   /* 初始化 LED(PA2)，默认熄灭 */
@@ -77,7 +87,7 @@ static void AppTaskStart(ULONG thread_input)
 
     st_key = tx_thread_create(&AppTaskKeyTCB, "AppTaskKey", AppTaskKey, 0,
                               &AppTaskKeyStk[0], sizeof(AppTaskKeyStk),
-                              4u, 4u, TX_NO_TIME_SLICE, TX_AUTO_START);
+                              9u, 9u, TX_NO_TIME_SLICE, TX_AUTO_START);
     st_ee  = tx_thread_create(&AppTaskEETCB, "AppTaskEE", AppTaskEE, 0,
                               &AppTaskEEStk[0], sizeof(AppTaskEEStk),
                               5u, 5u, TX_NO_TIME_SLICE, TX_AUTO_START);
@@ -91,8 +101,10 @@ static void AppTaskStart(ULONG thread_input)
     st_flash = tx_thread_create(&AppTaskFlashTCB, "AppTaskFlash", AppTaskFlash, 0,
                                &AppTaskFlashStk[0], sizeof(AppTaskFlashStk),
                                8u, 8u, TX_NO_TIME_SLICE, TX_AUTO_START);
-                               
-                               
+    // st_sd = tx_thread_create(&AppTaskSDTCB, "AppTaskSD", AppTaskSD, 0,
+    //                          &AppTaskSDStk[0], sizeof(AppTaskSDStk),
+    //                          10u, 10u, TX_NO_TIME_SLICE, TX_AUTO_START);
+                             
     if (st_key != TX_SUCCESS)
     {
         printf("[START] AppTaskKey create failed: 0x%02X\r\n", st_key);
@@ -116,6 +128,10 @@ static void AppTaskStart(ULONG thread_input)
     {
         printf("[START] AppTaskFlash create failed: 0x%02X\r\n", st_flash);
     }
+    // if (st_sd != TX_SUCCESS)
+    // {
+    //     printf("[START] AppTaskSD create failed: 0x%02X\r\n", st_sd);
+    // }
 
     while (1)
     {
@@ -127,7 +143,7 @@ static void AppTaskStart(ULONG thread_input)
 static void AppTaskEE(ULONG thread_input)
 {
     (void)thread_input;
-
+    tx_thread_sleep(20u);
     uint32_t st_test = I2C_Test();
 
 
@@ -146,6 +162,7 @@ static void AppTaskEE(ULONG thread_input)
 /* 按键 + 串口命令任务：按键消抖后翻转 LED */
 static void AppTaskKey(ULONG thread_input)
 {
+    tx_thread_sleep(20u);
     uint8_t last = KEY_OFF;
     (void)thread_input;
 
@@ -178,11 +195,10 @@ static void AppTaskKey(ULONG thread_input)
 /* RTC 测试任务： */
 static void AppTaskRTC(ULONG thread_input)
 {
+    tx_thread_sleep(20u);
     DS3231_TimeTypeDef t;
     DS3231_DateTypeDef d;
     (void)thread_input;
-
-    tx_thread_sleep(20u);   /* 此时 POWER_Init 已打开 3V3_RTC，等电源稳定 */
 
     if (RTC_Test() == 1U)
     {
@@ -209,10 +225,9 @@ static void AppTaskRTC(ULONG thread_input)
 
 static void AppTaskIMU(ULONG thread_input)
 {
+    tx_thread_sleep(20u);
     IMU_Data_t d;
     (void)thread_input;
-
-    tx_thread_sleep(20u);
 
     if (IMU_Test() == 0u)
     {
@@ -236,14 +251,33 @@ static void AppTaskIMU(ULONG thread_input)
 /* Flash 测试任务：上电自动执行一次（破坏性：擦除 sector0/1，仅空片/测试区可跑） */
 static void AppTaskFlash(ULONG thread_input)
 {
+    tx_thread_sleep(20u);
     (void)thread_input;
-
-    tx_thread_sleep(20u);   /* 等 +3V3_UNI 电源稳定 */
-
     printf("[FLASH_TASK] FLASH_TEST_%s!!!\r\n",
            (FLASH_Test() != 0u) ? "PASS" : "FAIL");
-    tx_thread_sleep(TX_WAIT_FOREVER);
+    tx_thread_sleep(20000);
 }
+
+
+// /* SD 卡 FileX 测试任务：初始化 SDMMC1 后列根目录并打印剩余容量 */
+// static void AppTaskSD(ULONG thread_input)
+// {
+//     tx_thread_sleep(20u);
+//     (void)thread_input;
+
+//     printf("[SD_TASK] start\r\n");
+
+//     if (BSP_SD_Init() != MSD_OK)
+//     {
+//         printf("[SD_TASK] BSP_SD_Init FAIL!!!\r\n");
+//         tx_thread_sleep(TX_WAIT_FOREVER);
+//     }
+
+//     // ViewRootDir();
+
+//     printf("[SD_TASK] done\r\n");
+//     tx_thread_sleep(TX_WAIT_FOREVER);
+// }
 
 
 

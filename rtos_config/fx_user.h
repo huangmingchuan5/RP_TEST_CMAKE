@@ -10,4 +10,8 @@
 #define FX_DISABLE_LONG_NAMES
 */
 
+/* FX_MEDIA 内嵌 256 个扇区缓存控制块（约 9.4KB）；实际 media_memory 仅 1KB（2 个槽），
+   收紧到 4 可省约 8KB RAM */
+#define FX_MAX_SECTOR_CACHE 4
+
 #endif /* __FX_USER_H__ */

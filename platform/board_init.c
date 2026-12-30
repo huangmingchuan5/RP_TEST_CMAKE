@@ -19,9 +19,11 @@ void System_Init(void)
 
     /* DWT 周期计数器（供 HAL_Delay / HAL_GetTick 使用，不占用 SysTick） */
     DWT_Init();
-    POWER_Init();
+    
     /* HAL 初始化：HAL_InitTick 已重写为空操作，不再占用 SysTick（SysTick 交给 ThreadX） */
     HAL_Init();
+
+    POWER_Init();
 }
 
 /* ============================================================
