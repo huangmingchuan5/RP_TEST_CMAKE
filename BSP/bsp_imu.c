@@ -46,7 +46,7 @@ static void IMU_GPIO_Init(void)
     HAL_GPIO_Init(IMU_CS_GPIO_PORT, &g);
 
     /* PA1/PA6/PA7 -> SPI1 AF5 */
-    /* 改动 A：在 IMU_GPIO_Init() 中仅给 PA6 开启内部下拉，PA1/PA7 保持无上下拉 */
+    /* 给 PA6 开启内部下拉，PA1/PA7 保持无上下拉 */
     g.Pin       = IMU_SCK_PIN | IMU_MOSI_PIN;
     g.Mode      = GPIO_MODE_AF_PP;
     g.Pull      = GPIO_NOPULL;
@@ -94,6 +94,7 @@ static HAL_StatusTypeDef IMU_SPI_Init(void)
     return HAL_OK;
 }
 
+//IMU 写寄存器操作  
 HAL_StatusTypeDef IMU_WriteReg(uint8_t reg, const uint8_t *buf, uint16_t len)
 {
     uint8_t tx_buf[IMU_XFER_MAX + 1u];
@@ -104,13 +105,14 @@ HAL_StatusTypeDef IMU_WriteReg(uint8_t reg, const uint8_t *buf, uint16_t len)
         return HAL_ERROR;
     }
 
-    tx_buf[0] = reg & 0x7Fu;  // bit7 = 0: write
-    memcpy(&tx_buf[1], buf, len);
+    tx_buf[0] = reg & 0x7Fu;  // 仅使 bit7 = 0: write
+    memcpy(&tx_buf[1], buf, len);   //从 buf 复制 len 个字节到 tx_buf[1] 开始的位置
 
-    IMU_CS_Low();
+    IMU_CS_Low();   //拉低CS引脚 --> 选中从机
     st = HAL_SPI_Transmit(&s_hspi1, tx_buf, len + 1u, IMU_SPI_TIMEOUT_MS);
     IMU_CS_High();
 
+    //保留诊断状态字节
     g_imu_diag[1] = (uint32_t)st;
     g_imu_diag[2] = HAL_SPI_GetError(&s_hspi1);
     return st;
@@ -119,6 +121,8 @@ HAL_StatusTypeDef IMU_WriteReg(uint8_t reg, const uint8_t *buf, uint16_t len)
 /* 一帧内完成「发读地址 + 收数据」，避免 CS 保持低期间两次 HAL 调用间的时钟间隙 */
 HAL_StatusTypeDef IMU_ReadReg(uint8_t reg, uint8_t *buf, uint16_t len)
 {
+
+    //预留命令字节
     uint8_t tx[IMU_XFER_MAX + 1u];
     uint8_t rx[IMU_XFER_MAX + 1u];
     HAL_StatusTypeDef st;
@@ -131,6 +135,7 @@ HAL_StatusTypeDef IMU_ReadReg(uint8_t reg, uint8_t *buf, uint16_t len)
     memset(&tx[1], 0x55u, len);     //从 `tx[1]` 开始，连续 `len` 个字节，全部填成 `0xFF`。
 
     IMU_CS_Low();
+    //使用SPI1 将tx发送缓冲区中的数据 传进 rx -->  实际长度是 (len+1) --> 超时时间100ms
     st = HAL_SPI_TransmitReceive(&s_hspi1, tx, rx,
                                  (uint16_t)(len + 1u), IMU_SPI_TIMEOUT_MS);
     IMU_CS_High();
@@ -140,16 +145,20 @@ HAL_StatusTypeDef IMU_ReadReg(uint8_t reg, uint8_t *buf, uint16_t len)
         memcpy(buf, &rx[1], len);   /* rx[0] 是地址周期时的哑字节 */
     }
     g_imu_diag[1] = (uint32_t)st;
-    g_imu_diag[2] = HAL_SPI_GetError(&s_hspi1);
+    g_imu_diag[2] = HAL_SPI_GetError(&s_hspi1);     //返回SPI错误码
     return st;
 }
 
 HAL_StatusTypeDef IMU_GetWhoAmI(uint8_t *id)
 {
+    //发送WHO_AM_I指令 -->  回复设备号存入id寄存器
     return IMU_ReadReg(LSM6_WHO_AM_I, id, 1u);
 }
 
-/* 软复位 + BDU/IF_INC + 4 线 SPI 接口配置，复位后 XL/GY 均处于 power-down */
+/* 
+ * 触发并轮询等待 LSM6 软复位完成，一旦复位结束就重新配置 SPI 接口（IF_CFG，因其不受软复位影响），
+ * 再设置 BDU 和地址自增（CTRL3），为后续正常读写传感器数据做好准备
+ */
 static HAL_StatusTypeDef IMU_Reset(void)
 {
     HAL_StatusTypeDef st;
@@ -162,16 +171,19 @@ static HAL_StatusTypeDef IMU_Reset(void)
     for (i = 0; i < 30u; i++)
     {
         HAL_Delay(1);
+        //将LSM6_CTRL3 寄存器中一字节内容 --> c3地址
         st = IMU_ReadReg(LSM6_CTRL3, &c3, 1u);
-        if (st != HAL_OK) return st;
-        if ((c3 & LSM6_CTRL3_SW_RESET) == 0u)
+        
+        if (st != HAL_OK) return st;                
+        
+        if ((c3 & LSM6_CTRL3_SW_RESET) == 0u)       //复位已经完成 --> 继续初始化
         {
             /* IF_CFG 不被软复位清除，这里显式写为 4 线 SPI 并关闭 I2C/I3C */
-            v = LSM6_IF_CFG_SPI4W;
+            v = LSM6_IF_CFG_SPI4W;                              //4 线 SPI 模式，同时关闭 I2C/I3C 接口。
             st = IMU_WriteReg(LSM6_IF_CFG, &v, 1u);
             if (st != HAL_OK) return st;
 
-            v = LSM6_CTRL3_BDU_IFINC;
+            v = LSM6_CTRL3_BDU_IFINC;               //块数据更新，防止读取高低字节期间数据被刷新，保证数据一致性
             return IMU_WriteReg(LSM6_CTRL3, &v, 1u);
         }
     }
@@ -190,23 +202,27 @@ static HAL_StatusTypeDef IMU_Config(void)
 
     /* 此时处于 power-down：关 LPF2、配置量程与滤波 */
     v = 0x00u;                                  /* LPF2_XL_EN=0，低通路径 */
-    st = IMU_WriteReg(LSM6_CTRL9, &v, 1u);
+    st = IMU_WriteReg(LSM6_CTRL9, &v, 1u);          //配置低通滤波
     if (st != HAL_OK) return st;
 
-    st = IMU_ReadReg(LSM6_CTRL8, &v, 1u);
+    st = IMU_ReadReg(LSM6_CTRL8, &v, 1u);           //先读取CTRL8里内容读到 v  -->  再去改动低2位  -->  低2位赋值0
     if (st != HAL_OK) return st;
-    v = (uint8_t)((v & (uint8_t)~0x03u) | LSM6_CTRL8_FS4G);
-    st = IMU_WriteReg(LSM6_CTRL8, &v, 1u);
+    v = (uint8_t)((v & (uint8_t)~0x03u) | LSM6_CTRL8_FS4G);       //配置加速度计量程（CTRL8）
+    st = IMU_WriteReg(LSM6_CTRL8, &v, 1u);  
     if (st != HAL_OK) return st;
 
     v = LSM6_CTRL6_FS2000;
-    st = IMU_WriteReg(LSM6_CTRL6, &v, 1u);
+    st = IMU_WriteReg(LSM6_CTRL6, &v, 1u);          //配置陀螺仪量程（CTRL6）
     if (st != HAL_OK) return st;
 
     v = 0x00u;                                  /* LPF1_G_EN=0，Qvar/AH 关闭 */
     st = IMU_WriteReg(LSM6_CTRL7, &v, 1u);
     if (st != HAL_OK) return st;
 
+    /*  
+    * INT1 输出加速度计数据就绪中断；
+    * INT2 输出陀螺仪数据就绪中断。
+    */
     v = LSM6_INT_DRDY_XL;                       /* INT1 -> XL DRDY */
     st = IMU_WriteReg(LSM6_INT1_CTRL, &v, 1u);
     if (st != HAL_OK) return st;
@@ -215,6 +231,10 @@ static HAL_StatusTypeDef IMU_Config(void)
     st = IMU_WriteReg(LSM6_INT2_CTRL, &v, 1u);
     if (st != HAL_OK) return st;
 
+    /*
+    * CTRL1：加速度计 120 Hz 输出速率 + 高通滤波；
+    * CTRL2：陀螺仪 120 Hz 输出速率 + 高通滤波。
+    */
     v = LSM6_CTRL1_120HZ_HP;
     st = IMU_WriteReg(LSM6_CTRL1, &v, 1u);
     if (st != HAL_OK) return st;
@@ -228,12 +248,13 @@ static HAL_StatusTypeDef IMU_Config(void)
     st = IMU_ReadReg(LSM6_CTRL1, rb, 8u);
     if (st != HAL_OK) return st;
 
-    g_imu_diag[3] = rb[0];
-    g_imu_diag[4] = rb[1];
-    g_imu_diag[5] = rb[2];
-    g_imu_diag[6] = rb[5];
-    g_imu_diag[7] = rb[7];
+    g_imu_diag[3] = rb[0];   // CTRL1
+    g_imu_diag[4] = rb[1];   // CTRL2
+    g_imu_diag[5] = rb[2];   // CTRL3
+    g_imu_diag[6] = rb[5];   // CTRL6
+    g_imu_diag[7] = rb[7];   // CTRL8
 
+    //连续回读 CTRL1~CTRL8 并逐项校验配置是否真正写入成功
     if ((rb[0] != LSM6_CTRL1_120HZ_HP) ||
         (rb[1] != LSM6_CTRL2_120HZ_HP) ||
         ((rb[2] & 0x44u) != LSM6_CTRL3_BDU_IFINC) || ((rb[2] & 0x81u) != 0u) ||
@@ -245,15 +266,6 @@ static HAL_StatusTypeDef IMU_Config(void)
     return HAL_OK;
 }
 
-// /* 仅切换 CPOL/CPHA，不重配 GPIO（调用前 CS 为高，总线空闲） */
-// static void IMU_SetSpiMode(uint16_t polarity, uint16_t phase)
-// {
-//     __HAL_SPI_DISABLE(&s_hspi1);
-//     MODIFY_REG(s_hspi1.Instance->CR1, SPI_CR1_CPOL | SPI_CR1_CPHA,
-//                polarity | phase);
-//     __HAL_SPI_ENABLE(&s_hspi1);
-// }
-
 // 模式	CPOL	CPHA	空闲时 SCK	采样沿	STM32 HAL 对应宏
 // Mode 0	0	0	低电平	第 1 沿（上升沿）	SPI_POLARITY_LOW + SPI_PHASE_1EDGE
 // Mode 1	0	1	低电平	第 2 沿（下降沿）	SPI_POLARITY_LOW + SPI_PHASE_2EDGE
@@ -261,7 +273,7 @@ static HAL_StatusTypeDef IMU_Config(void)
 // Mode 3	1	1	高电平	第 2 沿（上升沿）	SPI_POLARITY_HIGH + SPI_PHASE_2EDGE
 
 
-/* 固定 SPI Mode 3 探测 WHO_AM_I，且仅在 HAL_OK 时更新 g_imu_diag[0] */
+/* SPI Mode 3 探测 WHO_AM_I，且仅在 HAL_OK 时更新 g_imu_diag[0] */
 HAL_StatusTypeDef IMU_Init(void)
 {
     uint8_t id = 0;
@@ -331,7 +343,8 @@ HAL_StatusTypeDef IMU_ReadData(IMU_Data_t *out)
     return HAL_OK;
 }
 
-/* 等待 STATUS_REG 中 DRDY 位置位（带超时） */
+/* 等待 STATUS_REG 中数据就绪（DRDY, Data Ready）状态位（带超时） */
+// IMU_WaitDrdy(mask) 反复读 STATUS_REG，直到 mask 指定的 DRDY 位全部置位；最多轮询 100 次（约 100 ms）
 static HAL_StatusTypeDef IMU_WaitDrdy(uint8_t mask)
 {
     uint8_t sr = 0;
@@ -340,7 +353,7 @@ static HAL_StatusTypeDef IMU_WaitDrdy(uint8_t mask)
     for (i = 0; i < 100u; i++)
     {
         if (IMU_ReadReg(LSM6_STATUS_REG, &sr, 1u) != HAL_OK) return HAL_ERROR;
-        if ((sr & mask) == mask) return HAL_OK;
+        if ((sr & mask) == mask) return HAL_OK;     //mask 中要求的所有位都已置 1。
         HAL_Delay(1);
     }
     return HAL_TIMEOUT;
@@ -359,30 +372,30 @@ static HAL_StatusTypeDef IMU_ReadAxisRaw(uint8_t start_reg, int16_t v[3])
     return HAL_OK;
 }
 
-/* 等 DRDY 丢 1 帧后取 IMU_ST_SAMPLES 帧平均（乘灵敏度换算） */
-static HAL_StatusTypeDef IMU_ReadAvg(uint8_t start_reg, uint8_t mask, float scale, float avg[3])
-{
-    HAL_StatusTypeDef st;
-    int16_t raw[3];
-    int i, j;
+// /* 等 DRDY 丢 1 帧后取 IMU_ST_SAMPLES 帧平均（乘灵敏度换算） */
+// static HAL_StatusTypeDef IMU_ReadAvg(uint8_t start_reg, uint8_t mask, float scale, float avg[3])
+// {
+//     HAL_StatusTypeDef st;
+//     int16_t raw[3];
+//     int i, j;
 
-    st = IMU_WaitDrdy(mask);
-    if (st != HAL_OK) return st;
-    st = IMU_ReadAxisRaw(start_reg, raw);       /* 丢弃残留帧 */
-    if (st != HAL_OK) return st;
+//     st = IMU_WaitDrdy(mask);
+//     if (st != HAL_OK) return st;
+//     st = IMU_ReadAxisRaw(start_reg, raw);       /* 丢弃残留帧 */
+//     if (st != HAL_OK) return st;
 
-    for (j = 0; j < 3; j++) avg[j] = 0.0f;
-    for (i = 0; i < (int)IMU_ST_SAMPLES; i++)
-    {
-        st = IMU_WaitDrdy(mask);
-        if (st != HAL_OK) return st;
-        st = IMU_ReadAxisRaw(start_reg, raw);
-        if (st != HAL_OK) return st;
-        for (j = 0; j < 3; j++) avg[j] += (float)raw[j] * scale;
-    }
-    for (j = 0; j < 3; j++) avg[j] /= (float)IMU_ST_SAMPLES;
-    return HAL_OK;
-}
+//     for (j = 0; j < 3; j++) avg[j] = 0.0f;
+//     for (i = 0; i < (int)IMU_ST_SAMPLES; i++)
+//     {
+//         st = IMU_WaitDrdy(mask);
+//         if (st != HAL_OK) return st;
+//         st = IMU_ReadAxisRaw(start_reg, raw);
+//         if (st != HAL_OK) return st;
+//         for (j = 0; j < 3; j++) avg[j] += (float)raw[j] * scale;
+//     }
+//     for (j = 0; j < 3; j++) avg[j] /= (float)IMU_ST_SAMPLES;
+//     return HAL_OK;
+// }
 
 /* 3. IMU_Test：完整解码 SPI 模式号，并在失败时打印 CTRL 回读值便于排错 */
 uint8_t IMU_Test(void)
@@ -394,6 +407,7 @@ uint8_t IMU_Test(void)
     printf("\r\n[IMU_TEST] start...\r\n");
     
 
+    //IMU_Fail 的诊断报告
     if (IMU_Init() != HAL_OK)
     {
         cr1 = SPI1->CR1;

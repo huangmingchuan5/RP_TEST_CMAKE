@@ -9,30 +9,6 @@
  */
 #include "includes.h"
 
-/* 指令集（W25Q256JV Rev G） */
-#define FLASH_CMD_WREN          0x06u
-#define FLASH_CMD_RDSR1         0x05u
-#define FLASH_CMD_READ          0x03u
-#define FLASH_CMD_PP            0x02u
-#define FLASH_CMD_SE            0x20u
-#define FLASH_CMD_RDID          0x9Fu
-
-/* CCR 字段：单线、24 位地址、间接读/写 */
-#define FLASH_CCR_IMODE_1L      (0x1u << QUADSPI_CCR_IMODE_Pos)
-#define FLASH_CCR_ADMODE_1L     (0x1u << QUADSPI_CCR_ADMODE_Pos)
-#define FLASH_CCR_ADSIZE_24B    (0x2u << QUADSPI_CCR_ADSIZE_Pos)
-#define FLASH_CCR_DMODE_1L      (0x1u << QUADSPI_CCR_DMODE_Pos)
-#define FLASH_CCR_FMODE_IW      (0x0u << QUADSPI_CCR_FMODE_Pos)
-#define FLASH_CCR_FMODE_IR      (0x1u << QUADSPI_CCR_FMODE_Pos)
-
-#define FLASH_CMD_TIMEOUT_MS    100u
-#define FLASH_PP_TIMEOUT_MS     10u     /* tPP 最大 3ms，留裕量 */
-#define FLASH_SE_TIMEOUT_MS     500u    /* tSE 最大 400ms，留裕量 */
-#define FLASH_FIFO_CHUNK        32u     /* 读分块大小（流式收数，不受 FIFO 深度限制） */
-
-/* 测试参数：sector0 为破坏性测试区（会擦除），仅空片/测试区可跑 */
-#define FLASH_TEST_ADDR_A       0x000000u
-#define FLASH_TEST_LEN          16u
 
 static uint8_t s_inited;
 static uint8_t s_wr[FLASH_TEST_LEN];
@@ -40,6 +16,7 @@ static uint8_t s_rd[FLASH_TEST_LEN];
 
 static void FLASH_ClearFlags(void)
 {
+    //一次性清除 传输完成、传输错误、超时、状态匹配 四个标志位，避免旧标志干扰后续 QSPI/Flash 操作。
     QUADSPI->FCR = QUADSPI_FCR_CTCF_Msk | QUADSPI_FCR_CTEF_Msk |
                    QUADSPI_FCR_CTOF_Msk | QUADSPI_FCR_CSMF_Msk;
 }
@@ -47,10 +24,10 @@ static void FLASH_ClearFlags(void)
 /* 超时/出错时中止当前传输并清标志，避免 BUSY 挂死后续命令 */
 static void FLASH_Abort(void)
 {
-    uint32_t guard = 100000u;
+    uint32_t guard = 100000u;                       //循环上限：100000
 
-    QUADSPI->CR |= QUADSPI_CR_ABORT_Msk;
-    while (((QUADSPI->SR & QUADSPI_SR_BUSY_Msk) != 0u) && (guard-- > 0u)) {
+    QUADSPI->CR |= QUADSPI_CR_ABORT_Msk;            //ABORT 位写 1 会中止当前正在进行的 QSPI 传输，让控制器尽快回到空闲状态。
+    while (((QUADSPI->SR & QUADSPI_SR_BUSY_Msk) != 0u) && (guard-- > 0u)) {     //控制器仍然忙
     }
     FLASH_ClearFlags();
 }
@@ -60,7 +37,7 @@ static void FLASH_Abort(void)
 static HAL_StatusTypeDef FLASH_WaitIdle(void)
 {
     uint32_t t0 = HAL_GetTick();
-
+    //控制器仍然在忙
     while ((QUADSPI->SR & QUADSPI_SR_BUSY_Msk) != 0u) {
         if ((HAL_GetTick() - t0) > FLASH_CMD_TIMEOUT_MS) {
             return HAL_TIMEOUT;
@@ -70,7 +47,7 @@ static HAL_StatusTypeDef FLASH_WaitIdle(void)
 }
 
 /* 写 CCR 并确认外设已启动（BUSY 或 TCF 置位）；若被忽略则补写一次 */
-static void FLASH_Start(uint32_t ccr)
+static void FLASH_Start(uint32_t ccr)       //写入 Communication Configuration Register（通信配置寄存器） 的完整配置值（包含指令、地址、数据长度、模式等）。
 {
     uint32_t guard = 1000u;
 
@@ -78,16 +55,20 @@ static void FLASH_Start(uint32_t ccr)
     while (((QUADSPI->SR & (QUADSPI_SR_BUSY_Msk | QUADSPI_SR_TCF_Msk)) == 0u) &&
            (guard-- > 0u)) {
     }
+    //BUSY 或 TCF 是否有任一置位
     if ((QUADSPI->SR & (QUADSPI_SR_BUSY_Msk | QUADSPI_SR_TCF_Msk)) == 0u) {
-        QUADSPI->CCR = ccr;
+        QUADSPI->CCR = ccr;                                 //补写一次
     }
 }
 
+//QSPI 等待传输完成（TCF）的函数
 static HAL_StatusTypeDef FLASH_WaitTCF(uint32_t timeout_ms)
 {
     uint32_t t0 = HAL_GetTick();
-
-    while ((QUADSPI->SR & QUADSPI_SR_TCF_Msk) == 0u) {
+    //TCF（Transfer Complete Flag，传输完成标志） 还没置位，就继续循环。
+    while ((QUADSPI->SR & QUADSPI_SR_TCF_Msk) == 0u) 
+    {
+        //传输出错，立即返回 HAL_ERROR : (Transfer Error Flag（传输错误标志）)
         if ((QUADSPI->SR & QUADSPI_SR_TEF_Msk) != 0u) {
             return HAL_ERROR;
         }
@@ -104,13 +85,15 @@ static HAL_StatusTypeDef FLASH_CmdOnly(uint8_t instr)
     HAL_StatusTypeDef st;
 
     FLASH_ClearFlags();
+    //确保其空闲 能发送新指令
     if (FLASH_WaitIdle() != HAL_OK) {
         return HAL_TIMEOUT;
     }
+    /* 指令码本身 + 指令模式 = 1 线（Instruction Mode 1-line），指令按单线发送 + 功能模式 = 间接写  */
     FLASH_Start((uint32_t)instr | FLASH_CCR_IMODE_1L | FLASH_CCR_FMODE_IW);
-    st = FLASH_WaitTCF(FLASH_CMD_TIMEOUT_MS);
+    st = FLASH_WaitTCF(FLASH_CMD_TIMEOUT_MS);       //等待传输完成
     if (st != HAL_OK) {
-        FLASH_Abort();
+        FLASH_Abort();      //FLASH_Abort() 中止当前传输并清标志
     }
     FLASH_ClearFlags();
     return st;
@@ -130,6 +113,8 @@ static HAL_StatusTypeDef FLASH_CmdAddr(uint8_t instr, uint32_t addr)
     QUADSPI->CCR = (uint32_t)instr | FLASH_CCR_IMODE_1L |
                    FLASH_CCR_ADMODE_1L | FLASH_CCR_ADSIZE_24B |
                    FLASH_CCR_FMODE_IW;
+
+    //写入 24 位地址到 AR。这一步才是真正触发传输的动作
     QUADSPI->AR = addr;
     st = FLASH_WaitTCF(FLASH_CMD_TIMEOUT_MS);
     if (st != HAL_OK) {
@@ -173,12 +158,16 @@ static HAL_StatusTypeDef FLASH_ReadFifo(uint8_t instr, uint8_t has_addr,
             return HAL_ERROR;
         }
         /* 随到随取，避免 FIFO 满暂停 */
-        while (((QUADSPI->SR & QUADSPI_SR_FLEVEL_Msk) != 0u) && (got < len)) {
+        while (((QUADSPI->SR & QUADSPI_SR_FLEVEL_Msk) != 0u) && (got < len)) {    //只要 FIFO 有数据且还没收够 len
             buf[got++] = *(__IO uint8_t *)&QUADSPI->DR;
         }
+
+        //TCF 置位（传输完成）或已收够 len 字节
         if (((sr & QUADSPI_SR_TCF_Msk) != 0u) || (got >= len)) {
             break;
         }
+
+        //超时
         if ((HAL_GetTick() - t0) > FLASH_CMD_TIMEOUT_MS) {
             FLASH_Abort();
             FLASH_ClearFlags();

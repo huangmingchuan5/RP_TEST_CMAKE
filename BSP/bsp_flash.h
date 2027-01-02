@@ -62,6 +62,31 @@ extern "C" {
 #define W25Q_PAGE_SIZE              256u
 #define W25Q_SECTOR_SIZE            4096u
 
+/* 指令集（W25Q256JV Rev G） */
+#define FLASH_CMD_WREN          0x06u
+#define FLASH_CMD_RDSR1         0x05u
+#define FLASH_CMD_READ          0x03u
+#define FLASH_CMD_PP            0x02u
+#define FLASH_CMD_SE            0x20u
+#define FLASH_CMD_RDID          0x9Fu
+
+/* CCR 字段：单线、24 位地址、间接读/写 */
+#define FLASH_CCR_IMODE_1L      (0x1u << QUADSPI_CCR_IMODE_Pos)
+#define FLASH_CCR_ADMODE_1L     (0x1u << QUADSPI_CCR_ADMODE_Pos)
+#define FLASH_CCR_ADSIZE_24B    (0x2u << QUADSPI_CCR_ADSIZE_Pos)
+#define FLASH_CCR_DMODE_1L      (0x1u << QUADSPI_CCR_DMODE_Pos)
+#define FLASH_CCR_FMODE_IW      (0x0u << QUADSPI_CCR_FMODE_Pos)
+#define FLASH_CCR_FMODE_IR      (0x1u << QUADSPI_CCR_FMODE_Pos)
+
+#define FLASH_CMD_TIMEOUT_MS    100u
+#define FLASH_PP_TIMEOUT_MS     10u     /* tPP 最大 3ms，留裕量 */
+#define FLASH_SE_TIMEOUT_MS     500u    /* tSE 最大 400ms，留裕量 */
+#define FLASH_FIFO_CHUNK        32u     /* 读分块大小（流式收数，不受 FIFO 深度限制） */
+
+/* 测试参数：sector0 为破坏性测试区（会擦除），仅空片/测试区可跑 */
+#define FLASH_TEST_ADDR_A       0x000000u
+#define FLASH_TEST_LEN          16u
+
 /* 初始化：GPIO(PE10~PE15) + QUADSPI 寄存器配置（单线 Mode 0 @10MHz） */
 HAL_StatusTypeDef FLASH_Init(void);
 

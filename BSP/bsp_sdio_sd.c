@@ -1,6 +1,6 @@
 /**
  * @file    bsp_sdio_sd.c
- * @brief   SD 卡底层驱动（STM32L431VCTx / SDMMC1），由安富莱 bsp_sdio_sd.c 模板适配
+ * @brief   SD 卡底层驱动（STM32L431VCTx / SDMMC1）
  *
  * 适配点（相对模板）：
  *   - stm32h7xx_hal.h -> includes.h（stm32l4xx_hal.h）

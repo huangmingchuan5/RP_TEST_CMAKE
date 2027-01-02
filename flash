@@ -11,11 +11,11 @@
 
 # ---------- 1. 调试器 ----------
 # 当前使用野火 DAP（CMSIS-DAP，USB\VID_C251&PID_F001）
-source [find interface/cmsis-dap.cfg]
+#source [find interface/cmsis-dap.cfg]
 
 # 若改用 ST-LINK：注释掉上面一行，取消下面两行注释
-# source [find interface/stlink.cfg]
-# transport select swd
+ source [find interface/stlink.cfg]
+ transport select swd
 
 # ---------- 2. 目标芯片 ----------
 # STM32L431 属于 L4 系列，不是 stm32f4x.cfg

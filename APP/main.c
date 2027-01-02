@@ -19,8 +19,8 @@ static uint64_t  AppTaskIMUStk[2048u / 8u];
 static TX_THREAD AppTaskFlashTCB;
 static uint64_t  AppTaskFlashStk[2048u / 8u];
 
-// static TX_THREAD AppTaskSDTCB;
-// static uint64_t  AppTaskSDStk[4096u / 8u];
+static TX_THREAD AppTaskSDTCB;
+static uint64_t  AppTaskSDStk[4096u / 8u];
 
 
 static void AppTaskStart(ULONG thread_input);
@@ -29,7 +29,7 @@ static void AppTaskEE(ULONG thread_input);
 static void AppTaskRTC(ULONG thread_input);
 static void AppTaskIMU(ULONG thread_input);
 static void AppTaskFlash(ULONG thread_input);
-// static void AppTaskSD(ULONG thread_input);
+static void AppTaskSD(ULONG thread_input);
 
 extern volatile uint8_t  g_led_state;      /* 1=LED点亮, 0=LED熄灭 */   //外部声明不要赋予初值
 
@@ -61,7 +61,7 @@ void tx_application_define(void *first_unused_memory)
     (void)first_unused_memory;
    
     //FileX 系统初始化，在创建第一个任务的时候调用
-    // fx_system_initialize();   /* FileX 系统初始化，必须在任何 FileX API 之前 */
+    fx_system_initialize();   /* FileX 系统初始化，必须在任何 FileX API 之前 */
 
     st = tx_thread_create(&AppTaskStartTCB, "AppTaskStart", AppTaskStart, 0,
                           &AppTaskStartStk[0], sizeof(AppTaskStartStk),
@@ -101,9 +101,9 @@ static void AppTaskStart(ULONG thread_input)
     st_flash = tx_thread_create(&AppTaskFlashTCB, "AppTaskFlash", AppTaskFlash, 0,
                                &AppTaskFlashStk[0], sizeof(AppTaskFlashStk),
                                8u, 8u, TX_NO_TIME_SLICE, TX_AUTO_START);
-    // st_sd = tx_thread_create(&AppTaskSDTCB, "AppTaskSD", AppTaskSD, 0,
-    //                          &AppTaskSDStk[0], sizeof(AppTaskSDStk),
-    //                          10u, 10u, TX_NO_TIME_SLICE, TX_AUTO_START);
+    st_sd = tx_thread_create(&AppTaskSDTCB, "AppTaskSD", AppTaskSD, 0,
+                             &AppTaskSDStk[0], sizeof(AppTaskSDStk),
+                             10u, 10u, TX_NO_TIME_SLICE, TX_AUTO_START);
                              
     if (st_key != TX_SUCCESS)
     {
@@ -128,10 +128,10 @@ static void AppTaskStart(ULONG thread_input)
     {
         printf("[START] AppTaskFlash create failed: 0x%02X\r\n", st_flash);
     }
-    // if (st_sd != TX_SUCCESS)
-    // {
-    //     printf("[START] AppTaskSD create failed: 0x%02X\r\n", st_sd);
-    // }
+    if (st_sd != TX_SUCCESS)
+    {
+        printf("[START] AppTaskSD create failed: 0x%02X\r\n", st_sd);
+    }
 
     while (1)
     {
@@ -259,25 +259,25 @@ static void AppTaskFlash(ULONG thread_input)
 }
 
 
-// /* SD 卡 FileX 测试任务：初始化 SDMMC1 后列根目录并打印剩余容量 */
-// static void AppTaskSD(ULONG thread_input)
-// {
-//     tx_thread_sleep(20u);
-//     (void)thread_input;
+/* SD 卡 FileX 测试任务：初始化 SDMMC1 后列根目录并打印剩余容量 */
+static void AppTaskSD(ULONG thread_input)
+{
+    tx_thread_sleep(20u);
+    (void)thread_input;
 
-//     printf("[SD_TASK] start\r\n");
+    printf("[SD_TASK] start\r\n");
 
-//     if (BSP_SD_Init() != MSD_OK)
-//     {
-//         printf("[SD_TASK] BSP_SD_Init FAIL!!!\r\n");
-//         tx_thread_sleep(TX_WAIT_FOREVER);
-//     }
+    if (BSP_SD_Init() != MSD_OK)
+    {
+        printf("[SD_TASK] BSP_SD_Init FAIL!!!\r\n");
+        tx_thread_sleep(TX_WAIT_FOREVER);
+    }
 
-//     // ViewRootDir();
+    // ViewRootDir();
 
-//     printf("[SD_TASK] done\r\n");
-//     tx_thread_sleep(TX_WAIT_FOREVER);
-// }
+    printf("[SD_TASK] done\r\n");
+    tx_thread_sleep(TX_WAIT_FOREVER);
+}
 
 
 
