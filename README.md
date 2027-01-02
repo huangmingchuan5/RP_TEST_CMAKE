@@ -1,5 +1,13 @@
 # RP_TEST_CMAKE 更新进度
 
+## 2026-12-31
+- 新增 `BSP/bsp_audio.c/.h`：VS1063A-L 音频编解码驱动（SPI3 PB3/PB4/PB5 + PA15 XCS、PB9 XDCS、PB8 DREQ、PE0 XRESET，12.288MHz 晶振），含 SCI 控制、正弦测试与录音读取。
+- 新增 `BSP/bsp_lora.c/.h`：A39C-T400A22S1a 无线串口驱动（USART2 PD5/PD6 + PD3/PD4 MD0/MD1、PD1 AUX、PD7 NRST），含版本自检、模式切换、定点/透传发送。
+- `BSP/bsp_flash.c/.h`：指令/CCR/超时/测试宏从 .c 移到 .h，补充寄存器级注释。
+- `APP/main.c`：启用 `AppTaskSD`（`fx_system_initialize()` + `BSP_SD_Init()` 测试任务，优先级 10，栈 4KB）；`BSP/bsp_power.c` 简化三路电源为上电后统一拉低导通；`flash` 切回 ST-LINK（SWD）配置。
+- `BSP/bsp_imu.c`：注释整理，`IMU_ReadAvg` 相关轮询路径停用。
+- 构建验证：编译通过（`bsp_imu.c` 有 2 个未使用函数警告），FLASH 65952 B / RAM 26472 B。
+
 ## 2026-12-30
 - `BSP/bsp_power.c`：改为分路延时上电（先 RTC/WIFI、再 UNI），避免多路同时上电浪涌拉垮 3V3 触发 BOR；`platform/board_init.c` 调整 `HAL_Init()` 与 `POWER_Init()` 顺序。
 - `BSP/bsp_imu.c/.h`：补齐 LSM6DSV32X 寄存器宏定义，精简 `IMU_Test()`（WHO_AM_I 诊断 + 单次读数据）。
